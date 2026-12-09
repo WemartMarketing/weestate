@@ -1,7 +1,7 @@
 # Vitrine de Empreendimentos — HostGator (Apache/LiteSpeed)
 Options -Indexes
 RedirectMatch 404 /\.git
-DirectoryIndex index.html
+DirectoryIndex index.html index.php
 AddDefaultCharset utf-8
 
 <IfModule mod_rewrite.c>

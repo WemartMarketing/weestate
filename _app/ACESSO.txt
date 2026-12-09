@@ -9,7 +9,7 @@ Chave do agente (computador do escritório): l-ZtM2XpDwKGnHZZFJDThZ6mkBIFcAZyi9N
 Implantação pelo cPanel › Git Version Control: o repositório fica clonado na pasta do domínio; cada "Update from Remote"
 (git pull) atualiza o site. O banco (_dados/) e as fotos (uploads/) não estão no Git e nunca são sobrescritos.
 
-Primeira carga, no computador do escritório (pasta do código-fonte, branch "fonte"):
+Primeira carga, no computador do escritório (pasta do código-fonte: repositório vitrine-empreendimentos, branch "hostgator"):
   npm run agente -- --teste
   npm run agente -- --enviar-banco
   npm run agente -- --enviar-arquivos
