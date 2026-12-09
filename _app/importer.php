@@ -143,14 +143,14 @@ function commitImport(array $parsed, ?array $user, string $source = 'planilha'):
         tx(function () use ($units, &$n, &$unitErrors) {
             foreach ($units as $u) {
                 $devName = (string)($u['development'] ?? '');
-                $dev = one('SELECT id FROM developments WHERE name = ? COLLATE NOCASE OR slug = ?', [$devName, slugify($devName)]);
+                $dev = one('SELECT id FROM developments WHERE name = ? OR slug = ?', [$devName, slugify($devName)]);
                 if (!$dev || empty($u['number'])) { $unitErrors[] = 'Unidade ' . ($u['number'] ?? '?') . ": empreendimento \"$devName\" não encontrado"; continue; }
                 $status = in_array($u['status'] ?? null, ['disponivel', 'reservado', 'vendido', 'bloqueado'], true) ? $u['status'] : 'disponivel';
                 q("INSERT INTO units (development_id, tower, number, floor, area, dorms, parking, price, status, income_band, notes)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(development_id, tower, number) DO UPDATE SET floor=excluded.floor, area=excluded.area, dorms=excluded.dorms,
-                     parking=excluded.parking, price=excluded.price, status=excluded.status, income_band=excluded.income_band,
-                     notes=excluded.notes, updated_at=datetime('now')",
+                   ON DUPLICATE KEY UPDATE floor=VALUES(floor), area=VALUES(area), dorms=VALUES(dorms),
+                     parking=VALUES(parking), price=VALUES(price), status=VALUES(status), income_band=VALUES(income_band),
+                     notes=VALUES(notes), updated_at=UTC_TIMESTAMP()",
                     [$dev['id'], isset($u['tower']) ? jsString($u['tower']) : '', jsString($u['number']), isset($u['floor']) ? jsString($u['floor']) : null,
                      $u['area'] ?? null, $u['dorms'] ?? null, $u['parking'] ?? null, $u['price'] ?? null, $status, $u['income_band'] ?? null, $u['notes'] ?? null]);
                 $n++;

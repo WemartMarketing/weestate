@@ -21,7 +21,7 @@ const SORTS = [
     'preco_asc' => 'min_price IS NULL, min_price ASC',
     'preco_desc' => 'min_price IS NULL, min_price DESC',
     'entrega' => 'delivery_date IS NULL, delivery_date ASC',
-    'nome' => 'name COLLATE NOCASE',
+    'nome' => 'name',
     'unidades' => 'units_available IS NULL, units_available DESC',
     'atualizacao' => 'source_updated_at DESC, updated_at DESC',
 ];
@@ -71,7 +71,7 @@ function listDevelopments(array $q, bool $includeUnpublished = false): array
           d.min_price, d.area_label, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
           d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
           COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
-          (SELECT group_concat(code, ',') FROM income_bands b WHERE b.development_id = d.id) AS bands
+          (SELECT GROUP_CONCAT(code ORDER BY code SEPARATOR ',') FROM income_bands b WHERE b.development_id = d.id) AS bands
          FROM developments d " . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order",
         $args
     );
@@ -85,7 +85,7 @@ function getDevelopmentFull(string $where, $val): ?array
     if (!$d) return null;
     $d['income_bands'] = all('SELECT code, income_limit FROM income_bands WHERE development_id = ? ORDER BY code', [$d['id']]);
     $d['typologies'] = all('SELECT * FROM typologies WHERE development_id = ? ORDER BY sort, area', [$d['id']]);
-    $d['units'] = all('SELECT * FROM units WHERE development_id = ? ORDER BY tower, CAST(number AS INTEGER), number', [$d['id']]);
+    $d['units'] = all('SELECT * FROM units WHERE development_id = ? ORDER BY tower, CAST(number AS SIGNED), number', [$d['id']]);
     $d['media'] = all('SELECT * FROM media WHERE development_id = ? ORDER BY kind, sort, id', [$d['id']]);
     return $d;
 }
@@ -94,7 +94,7 @@ function uniqueSlug(string $base, ?int $exceptId = null): string
 {
     $base = $base ?: 'empreendimento';
     $s = $base; $i = 2;
-    while (one('SELECT id FROM developments WHERE slug = ? AND id IS NOT ?', [$s, $exceptId])) $s = $base . '-' . $i++;
+    while (one('SELECT id FROM developments WHERE slug = ? AND NOT (id <=> ?)', [$s, $exceptId])) $s = $base . '-' . $i++;
     return $s;
 }
 
@@ -115,7 +115,7 @@ function setBands(int $devId, ?array $bands): void
 {
     q('DELETE FROM income_bands WHERE development_id = ?', [$devId]);
     foreach ($bands ?? [] as $b) {
-        if (!empty($b['code'])) q('INSERT OR IGNORE INTO income_bands (development_id, code, income_limit) VALUES (?, ?, ?)', [$devId, strtoupper((string)$b['code']), $b['income_limit'] ?? null]);
+        if (!empty($b['code'])) q('INSERT IGNORE INTO income_bands (development_id, code, income_limit) VALUES (?, ?, ?)', [$devId, strtoupper((string)$b['code']), $b['income_limit'] ?? null]);
     }
 }
 function getBands(int $devId): array { return all('SELECT code, income_limit FROM income_bands WHERE development_id = ? ORDER BY code', [$devId]); }
@@ -152,10 +152,10 @@ function updateDevelopment(int $id, array $data, ?array $user, array $fields = D
     if ($diff) {
         $changed = array_values(array_filter($cols, fn($c) => isset($diff[$c])));
         if ($changed) {
-            q('UPDATE developments SET ' . implode(', ', array_map(fn($c) => "$c = ?", $changed)) . ", updated_at = datetime('now') WHERE id = ?",
+            q('UPDATE developments SET ' . implode(', ', array_map(fn($c) => "$c = ?", $changed)) . ", updated_at = UTC_TIMESTAMP() WHERE id = ?",
                 array_merge(array_map(fn($c) => $d[$c] ?? null, $changed), [$id]));
         } else {
-            q("UPDATE developments SET updated_at = datetime('now') WHERE id = ?", [$id]);
+            q("UPDATE developments SET updated_at = UTC_TIMESTAMP() WHERE id = ?", [$id]);
         }
         audit($user, $action, 'development', $id, ($action === 'sync' ? 'Sincronizou ' : 'Editou ') . $before['name'], $diff);
     }
@@ -188,7 +188,7 @@ function upsertFromSource(array $records, ?array $user, string $source = 'tabela
         if ($fullSync) {
             foreach (all('SELECT id, source_key, name FROM developments WHERE source = ? AND published = 1', [$source]) as $r) {
                 if (!isset($seen[$r['source_key']])) {
-                    q("UPDATE developments SET published = 0, updated_at = datetime('now') WHERE id = ?", [$r['id']]);
+                    q("UPDATE developments SET published = 0, updated_at = UTC_TIMESTAMP() WHERE id = ?", [$r['id']]);
                     audit($user, 'sync', 'development', $r['id'], "Ocultou {$r['name']} (não consta mais na fonte)", ['published' => [1, 0]]);
                     $stats['unpublished']++;
                 }

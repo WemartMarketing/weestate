@@ -1,0 +1,54 @@
+# Vitrine de Empreendimentos — HostGator (Apache/LiteSpeed)
+Options -Indexes
+RedirectMatch 404 /\.git
+DirectoryIndex index.html index.php
+AddDefaultCharset utf-8
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Força HTTPS (ative o SSL gratuito no cPanel antes).
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # API em PHP
+  RewriteRule ^api(/.*)?$ api.php [L,QSA]
+
+  # Pastas internas, repositório Git e arquivos ocultos nunca são servidos
+  RewriteRule ^(_app|_sql|_fonte|\.git)(/|$) - [F,L]
+  RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
+  # Arquivos existentes (assets, uploads) são servidos direto; o resto vai para o app React
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+  RewriteRule ^uploads/ - [R=404,L]
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+<FilesMatch "^\.|\.(db|sqlite|sql|log|ini|md|txt|json|yml|lock)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  <FilesMatch "index\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/jpeg "access plus 7 days"
+  ExpiresByType image/png "access plus 7 days"
+  ExpiresByType image/webp "access plus 7 days"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType text/javascript "access plus 1 year"
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json image/svg+xml
+</IfModule>

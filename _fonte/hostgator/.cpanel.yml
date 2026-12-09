@@ -1,0 +1,10 @@
+---
+# Implantação pelo cPanel › Git Version Control › "Deploy HEAD Commit".
+# Copia o site para a RAIZ do domínio (public_html), onde o index.html precisa estar.
+# Se o domínio for um subdomínio/domínio adicional com outra pasta raiz, troque o caminho em DEPLOYPATH.
+# Nada é apagado no destino: o banco (_dados/) e as fotos (uploads/) do servidor são preservados.
+deployment:
+  tasks:
+    - export DEPLOYPATH=$HOME/public_html/
+    - /bin/mkdir -p $DEPLOYPATH
+    - /usr/bin/rsync -a --exclude=.git --exclude=.cpanel.yml ./ $DEPLOYPATH || /bin/cp -Rf $(/bin/ls -A | /bin/grep -vxE '\.git|\.cpanel\.yml') $DEPLOYPATH

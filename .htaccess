@@ -16,7 +16,7 @@ AddDefaultCharset utf-8
   RewriteRule ^api(/.*)?$ api.php [L,QSA]
 
   # Pastas internas, repositório Git e arquivos ocultos nunca são servidos
-  RewriteRule ^(_app|_dados|\.git)(/|$) - [F,L]
+  RewriteRule ^(_app|_sql|_fonte|\.git)(/|$) - [F,L]
   RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
 
   # Arquivos existentes (assets, uploads) são servidos direto; o resto vai para o app React
@@ -26,7 +26,7 @@ AddDefaultCharset utf-8
   RewriteRule ^ index.html [L]
 </IfModule>
 
-<FilesMatch "^\.|\.(db|sqlite|log|ini|md|txt|json|yml|lock)$">
+<FilesMatch "^\.|\.(db|sqlite|sql|log|ini|md|txt|json|yml|lock)$">
   Require all denied
 </FilesMatch>
 

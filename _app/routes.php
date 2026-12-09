@@ -134,8 +134,8 @@ function route(string $method, string $path): void
         if (!$ids) fail(400, 'Selecione unidades');
         $ph = implode(',', array_fill(0, count($ids), '?'));
         $status = $b['status'] ?? null; $adj = $b['adjustPercent'] ?? null;
-        if ($status) q("UPDATE units SET status = ?, updated_at = datetime('now') WHERE development_id = ? AND id IN ($ph)", array_merge([$status, (int)$id], $ids));
-        if ($adj) q("UPDATE units SET price = ROUND(price * (1 + ? / 100.0), 2), updated_at = datetime('now') WHERE development_id = ? AND id IN ($ph) AND price IS NOT NULL", array_merge([(float)$adj, (int)$id], $ids));
+        if ($status) q("UPDATE units SET status = ?, updated_at = UTC_TIMESTAMP() WHERE development_id = ? AND id IN ($ph)", array_merge([$status, (int)$id], $ids));
+        if ($adj) q("UPDATE units SET price = ROUND(price * (1 + ? / 100.0), 2), updated_at = UTC_TIMESTAMP() WHERE development_id = ? AND id IN ($ph) AND price IS NOT NULL", array_merge([(float)$adj, (int)$id], $ids));
         audit($user, 'update', 'unit', null, 'Atualização em massa de ' . count($ids) . ' unidades' . ($status ? " → $status" : '') . ($adj ? " reajuste $adj%" : ''), null);
         send(['ok' => true]);
     }
@@ -147,6 +147,7 @@ function route(string $method, string $path): void
         try {
             $x = insert('INSERT INTO units (development_id, ' . implode(',', array_keys($u)) . ') VALUES (?' . str_repeat(', ?', count($u)) . ')', array_merge([(int)$id], array_values($u)));
         } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) !== 1062) throw $e;
             fail(409, 'Unidade já cadastrada nesta torre');
         }
         audit($user, 'create', 'unit', $x, "Unidade {$u['tower']} {$u['number']}", null);
@@ -157,7 +158,7 @@ function route(string $method, string $path): void
         $before = one('SELECT * FROM units WHERE id = ?', [(int)$id]);
         if (!$before) fail(404, 'Não encontrado');
         $u = pick(body(), UNIT);
-        if ($u) q('UPDATE units SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ", updated_at = datetime('now') WHERE id = ?", array_merge(array_values($u), [$before['id']]));
+        if ($u) q('UPDATE units SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ", updated_at = UTC_TIMESTAMP() WHERE id = ?", array_merge(array_values($u), [$before['id']]));
         audit($user, 'update', 'unit', $before['id'], "Unidade {$before['tower']} {$before['number']}", diffObjects($before, $u, array_keys($u)));
         send(one('SELECT * FROM units WHERE id = ?', [$before['id']]));
     }

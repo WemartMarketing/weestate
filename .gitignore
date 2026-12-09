@@ -1,9 +1,9 @@
-# Dados que vivem só no servidor: um git pull nunca pode sobrescrevê-los.
-_dados/*
-!_dados/.htaccess
-uploads/*
-!uploads/.htaccess
 # Criados pelo próprio servidor (AutoSSL e log de erros do PHP no cPanel)
 .well-known/
 error_log
 **/error_log
+# Dados locais do código-fonte (computador do escritório)
+_fonte/data/
+_fonte/node_modules/
+_fonte/web/dist/
+_fonte/deploy/
