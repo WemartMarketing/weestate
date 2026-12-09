@@ -121,7 +121,7 @@ r.delete('/units/:id', requirePerm('write'), (req, res) => {
 });
 
 // ---------- Fotos, plantas e documentos ----------
-r.post('/developments/:id/media', requirePerm('write'), diskUpload.array('files', 30), (req, res) => {
+r.post('/developments/:id/media', requirePerm('write'), diskUpload.array('files[]', 30), (req, res) => {
   const devId = Number(req.params.id);
   const kind = req.body.kind || 'foto';
   const ins = db.prepare('INSERT INTO media (development_id, kind, title, url, sort) VALUES (?, ?, ?, ?, ?)');
@@ -180,7 +180,7 @@ r.post('/import', requirePerm('import'), memUpload.single('file'), async (req, r
 
 // ---------- Sincronização com o Tabelão Online ----------
 r.get('/sync', requirePerm('read'), (_req, res) => {
-  res.json({ state: syncState(), runs: db.prepare('SELECT * FROM sync_runs ORDER BY id DESC LIMIT 20').all() });
+  res.json({ mode: 'local', state: syncState(), runs: db.prepare('SELECT * FROM sync_runs ORDER BY id DESC LIMIT 20').all() });
 });
 r.post('/sync', requirePerm('sync'), (req, res) => {
   const started = runSync(req.user);

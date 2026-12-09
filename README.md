@@ -34,3 +34,27 @@ Start-ScheduledTask -TaskName "Vitrine - Sincronizacao diaria"
 ```powershell
 Unregister-ScheduledTask -TaskName "Vitrine - Sincronizacao diaria" -Confirm:$false
 ```
+
+## Publicar na HostGator (hospedagem compartilhada, Plano M)
+A hospedagem compartilhada só roda PHP, sem Node nem navegador. Por isso a versão online é dividida em duas partes:
+
+- **Site + painel em PHP** (`hostgator/`): a mesma API `/api` da versão Node, reescrita em PHP com o mesmo banco SQLite.
+  O site React é o mesmo. Requer PHP 8.1+ com `pdo_sqlite`, `zip` e `mbstring`.
+- **Agente no computador do escritório** (`scripts/agente-hostgator.js`): coleta o Tabelão e o Drive e envia ao site.
+  A tarefa diária das 7h (`scripts/sync-diario.cmd`) usa o agente sempre que existir `data/hostgator.json`.
+
+Gerar o pacote (inclui o banco atual):
+```powershell
+npm run hostgator -- --url https://vitrine.seudominio.com.br
+```
+Saída em `deploy/hostgator/`: `vitrine-hostgator.zip` (enviar e extrair na pasta do domínio pelo Gerenciador de Arquivos do cPanel)
+e `ACESSO-HOSTGATOR.txt` (chave da página `instalar.php` e passo a passo). O site precisa ficar na raiz de um domínio ou subdomínio.
+
+Agente:
+```powershell
+npm run agente -- --teste             # confere a conexão
+npm run agente -- --enviar-arquivos   # envia as fotos de data/uploads que faltam no site (primeira vez)
+npm run agente                        # coleta completa: Tabelão + Drive + mapa
+```
+Na versão hospedada, os botões "Sincronizar agora" do painel dão lugar ao status do agente (último contato e execuções).
+Senhas criadas na versão Node não valem no PHP: defina o administrador em `instalar.php` e redefina as demais em Painel › Usuários.

@@ -62,8 +62,13 @@ const COVER_SCORE = (f) => {
   return 3;
 };
 
-export async function importDrive(user, { log = console.log, onlyIds, dry = false } = {}) {
-  const devs = db.prepare('SELECT id, name, book_url, cover_url FROM developments').all().filter((d) => !onlyIds || onlyIds.includes(d.id));
+/**
+ * Lê as pastas do Drive e baixa as imagens para data/uploads (cache local), sem gravar no banco.
+ * Devolve, por empreendimento, os registros de mídia e a capa sugerida. Usado pela importação local
+ * (applyDrivePlan) e pelo agente da HostGator (que envia o plano ao servidor).
+ * @param {{id:number,name:string,book_url:string,cover_url:string|null}[]} devs
+ */
+export async function planDrive(devs, { log = console.log, dry = false, onPlan } = {}) {
   const groups = new Map();
   for (const d of devs) {
     const fid = folderId(d.book_url);
@@ -120,30 +125,42 @@ export async function importDrive(user, { log = console.log, onlyIds, dry = fals
       }
       for (const f of docs) records.push({ kind: classify(f), title: prettyTitle(f.name), url: `https://drive.google.com/file/d/${f.id}/view` });
 
-      // Substitui apenas o que veio do Drive; mídia enviada manualmente é preservada.
-      const keep = new Set(records.map((r) => r.url));
-      const existing = db.prepare("SELECT id, url FROM media WHERE development_id = ? AND (url LIKE '/uploads/drive-%' OR url LIKE 'https://drive.google.com/file/d/%')").all(dev.id);
-      for (const m of existing) if (!keep.has(m.url)) db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
-      const have = new Set(existing.map((m) => m.url));
-      const ins = db.prepare('INSERT INTO media (development_id, kind, title, url, sort) VALUES (?, ?, ?, ?, ?)');
-      const upd = db.prepare('UPDATE media SET kind = ?, title = ?, sort = ? WHERE development_id = ? AND url = ?');
-      records.forEach((r, s) => (have.has(r.url) ? upd.run(r.kind, r.title, s, dev.id, r.url) : ins.run(dev.id, r.kind, r.title, r.url, s)));
-
+      // Capa leve (640 px) para cards e mapa; a galeria usa a versão de 1600 px.
+      let cover = null;
       const firstPhoto = records.find((r) => r.kind === 'foto' || r.kind === 'perspectiva');
       if (firstPhoto && (!dev.cover_url || dev.cover_url.startsWith('/uploads/drive-'))) {
-        // Capa leve (640 px) para cards e mapa; a galeria usa a versão de 1600 px.
         const fileId = firstPhoto.url.match(/drive-(.+)\.jpg$/)[1];
-        const small = (await downloadImage(fileId, 640)) || firstPhoto.url;
-        db.prepare('UPDATE developments SET cover_url = ? WHERE id = ?').run(small, dev.id);
+        cover = (await downloadImage(fileId, 640)) || firstPhoto.url;
         stats.covers++;
       }
       const nImg = records.filter((r) => r.url.startsWith('/uploads/')).length;
       stats.images += nImg;
       stats.links += records.length - nImg;
-      audit(user, 'import', 'development', dev.id, `Drive: ${nImg} imagens, ${records.length - nImg} documentos/vídeos de "${tree.rootTitle}"`, null);
+      const plan = { dev, rootTitle: tree.rootTitle, records, cover };
+      if (onPlan) await onPlan(plan);
       log(`✓ ${dev.name}: ${nImg} imagens, ${records.length - nImg} documentos`);
     }
   }
-  setSetting('last_drive_import', new Date().toISOString());
+  return stats;
+}
+
+/** Grava no banco local o plano de um empreendimento. Substitui só o que veio do Drive; mídia manual é preservada. */
+export function applyDrivePlan({ dev, rootTitle, records, cover }, user) {
+  const keep = new Set(records.map((r) => r.url));
+  const existing = db.prepare("SELECT id, url FROM media WHERE development_id = ? AND (url LIKE '/uploads/drive-%' OR url LIKE 'https://drive.google.com/file/d/%')").all(dev.id);
+  for (const m of existing) if (!keep.has(m.url)) db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+  const have = new Set(existing.map((m) => m.url));
+  const ins = db.prepare('INSERT INTO media (development_id, kind, title, url, sort) VALUES (?, ?, ?, ?, ?)');
+  const upd = db.prepare('UPDATE media SET kind = ?, title = ?, sort = ? WHERE development_id = ? AND url = ?');
+  records.forEach((r, s) => (have.has(r.url) ? upd.run(r.kind, r.title, s, dev.id, r.url) : ins.run(dev.id, r.kind, r.title, r.url, s)));
+  if (cover) db.prepare('UPDATE developments SET cover_url = ? WHERE id = ?').run(cover, dev.id);
+  const nImg = records.filter((r) => r.url.startsWith('/uploads/')).length;
+  audit(user, 'import', 'development', dev.id, `Drive: ${nImg} imagens, ${records.length - nImg} documentos/vídeos de "${rootTitle}"`, null);
+}
+
+export async function importDrive(user, { log = console.log, onlyIds, dry = false } = {}) {
+  const devs = db.prepare('SELECT id, name, book_url, cover_url FROM developments').all().filter((d) => !onlyIds || onlyIds.includes(d.id));
+  const stats = await planDrive(devs, { log, dry, onPlan: (plan) => applyDrivePlan(plan, user) });
+  if (!dry) setSetting('last_drive_import', new Date().toISOString());
   return stats;
 }

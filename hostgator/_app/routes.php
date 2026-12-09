@@ -1,0 +1,296 @@
+<?php
+// Rotas da API — mesmas URLs e respostas da versão Node (server/index.js, routes/public.js, routes/admin.js),
+// mais as rotas /api/agent/* usadas pelo agente que roda no computador do escritório.
+declare(strict_types=1);
+
+const ALLOWED_UPLOAD = '/\.(jpe?g|png|webp|gif|avif|pdf|docx?|xlsx?|pptx?|mp4|zip)$/i';
+const TYPO = ['name', 'area', 'dorms', 'suites', 'parking', 'price_from', 'floorplan_url', 'notes', 'sort'];
+const UNIT = ['typology_id', 'tower', 'number', 'floor', 'area', 'dorms', 'parking', 'price', 'status', 'income_band', 'notes'];
+const MEDIA_KINDS = ['foto', 'perspectiva', 'planta', 'documento', 'link', 'video', 'tabela'];
+
+function storeUpload(array $f): string
+{
+    if ($f['error'] !== UPLOAD_ERR_OK) fail(400, uploadErrorMessage((int)$f['error']));
+    if (!preg_match(ALLOWED_UPLOAD, $f['name'])) fail(400, 'Tipo de arquivo não permitido');
+    if ($f['size'] > 50 * 1024 * 1024) fail(400, 'Arquivo acima de 50 MB');
+    $name = (int)(microtime(true) * 1000) . '-' . bin2hex(random_bytes(4)) . '.' . strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
+    if (!is_dir(UPLOAD_DIR)) mkdir(UPLOAD_DIR, 0755, true);
+    if (!move_uploaded_file($f['tmp_name'], UPLOAD_DIR . '/' . $name)) fail(500, 'Não foi possível gravar o arquivo');
+    return $name;
+}
+
+function route(string $method, string $path): void
+{
+    $id = null;
+    $m = function (string $verb, string $pattern) use ($method, $path, &$id): bool {
+        if ($verb !== $method) return false;
+        if (!preg_match('#^' . $pattern . '$#', $path, $mm)) return false;
+        $id = isset($mm[1]) ? $mm[1] : null;
+        return true;
+    };
+
+    // ---------- Autenticação ----------
+    if ($m('POST', '/auth/login')) {
+        loginRateLimit();
+        $b = body();
+        $u = one('SELECT * FROM users WHERE email = ?', [(string)($b['email'] ?? '')]);
+        if (!$u || !$u['active'] || !verifyPassword((string)($b['password'] ?? ''), $u['password_hash'])) fail(401, 'E-mail ou senha inválidos');
+        createSession((int)$u['id']);
+        audit(['id' => $u['id'], 'name' => $u['name']], 'login', 'user', $u['id'], 'Entrou no painel', null);
+        send(['id' => $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'permissions' => ROLES[$u['role']] ?? []]);
+    }
+    if ($m('POST', '/auth/logout')) { destroySession(); send(['ok' => true]); }
+    if ($m('GET', '/auth/me')) {
+        $u = currentUser();
+        if (!$u) fail(401, 'Não autenticado');
+        send($u + ['permissions' => ROLES[$u['role']] ?? []]);
+    }
+
+    // ---------- Público ----------
+    if ($m('GET', '/meta')) {
+        $c = one('SELECT COUNT(*) n, MIN(min_price) pmin, MAX(min_price) pmax FROM developments WHERE published = 1');
+        $last = one('SELECT MAX(source_updated_at) v FROM developments WHERE published = 1')['v'];
+        $distinct = fn($col) => array_column(all("SELECT DISTINCT $col v FROM developments WHERE published = 1 AND $col IS NOT NULL AND $col <> '' ORDER BY 1"), 'v');
+        send([
+            'total' => $c['n'], 'priceMin' => $c['pmin'], 'priceMax' => $c['pmax'],
+            'lastCommercialUpdate' => getSetting('last_commercial_update'), 'lastSourceUpdate' => $last,
+            'regions' => $distinct('region'), 'statuses' => $distinct('status'), 'outdoor' => $distinct('outdoor_area'),
+            'bands' => array_column(all('SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
+        ]);
+    }
+    if ($m('GET', '/developments')) send(listDevelopments($_GET));
+    if ($m('GET', '/developments/([^/]+)')) {
+        $d = getDevelopmentFull('slug', urldecode($id));
+        if (!$d || (!$d['published'] && !currentUser())) fail(404, 'Empreendimento não encontrado');
+        send($d);
+    }
+
+    if (str_starts_with($path, '/agent/')) { agentRoute($method, $path); return; }
+    if (!str_starts_with($path, '/admin/')) return;
+
+    // ---------- Empreendimentos ----------
+    if ($m('GET', '/admin/developments')) { requirePerm('read'); send(listDevelopments($_GET, true)); }
+    if ($m('GET', '/admin/developments/(\d+)')) {
+        requirePerm('read');
+        $d = getDevelopmentFull('id', (int)$id);
+        $d ? send($d) : fail(404, 'Não encontrado');
+    }
+    if ($m('POST', '/admin/developments')) {
+        $user = requirePerm('write');
+        $b = body();
+        if (empty($b['name'])) fail(400, 'Nome é obrigatório');
+        $newId = createDevelopment(pick($b, DEV_FIELDS) + ['income_bands' => $b['income_bands'] ?? null], $user);
+        send(getDevelopmentFull('id', $newId), 201);
+    }
+    if ($m('PUT', '/admin/developments/(\d+)')) {
+        $user = requirePerm('write');
+        $b = body();
+        $data = pick($b, DEV_FIELDS);
+        if (array_key_exists('income_bands', $b) && $b['income_bands'] !== null) $data['income_bands'] = $b['income_bands'];
+        $diff = updateDevelopment((int)$id, $data, $user);
+        if ($diff === null) fail(404, 'Não encontrado');
+        send(getDevelopmentFull('id', (int)$id));
+    }
+    if ($m('DELETE', '/admin/developments/(\d+)')) {
+        $user = requirePerm('write');
+        $d = one('SELECT id, name FROM developments WHERE id = ?', [(int)$id]);
+        if (!$d) fail(404, 'Não encontrado');
+        q('DELETE FROM developments WHERE id = ?', [$d['id']]);
+        audit($user, 'delete', 'development', $d['id'], "Excluiu {$d['name']}", null);
+        send(['ok' => true]);
+    }
+
+    // ---------- Tipologias ----------
+    if ($m('POST', '/admin/developments/(\d+)/typologies')) {
+        $user = requirePerm('write');
+        $t = pick(body(), TYPO);
+        if (empty($t['name'])) fail(400, 'Nome da tipologia é obrigatório');
+        $cols = array_keys($t);
+        $x = insert('INSERT INTO typologies (development_id, ' . implode(',', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ')', array_merge([(int)$id], array_values($t)));
+        audit($user, 'create', 'typology', $x, "Tipologia {$t['name']}", null);
+        send(one('SELECT * FROM typologies WHERE id = ?', [$x]), 201);
+    }
+    if ($m('PUT', '/admin/typologies/(\d+)')) {
+        $user = requirePerm('write');
+        $before = one('SELECT * FROM typologies WHERE id = ?', [(int)$id]);
+        if (!$before) fail(404, 'Não encontrado');
+        $t = pick(body(), TYPO);
+        if ($t) q('UPDATE typologies SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($t))) . ' WHERE id = ?', array_merge(array_values($t), [$before['id']]));
+        audit($user, 'update', 'typology', $before['id'], "Tipologia {$before['name']}", diffObjects($before, $t, array_keys($t)));
+        send(one('SELECT * FROM typologies WHERE id = ?', [$before['id']]));
+    }
+    if ($m('DELETE', '/admin/typologies/(\d+)')) {
+        $user = requirePerm('write');
+        $t = one('SELECT * FROM typologies WHERE id = ?', [(int)$id]);
+        if ($t) { q('DELETE FROM typologies WHERE id = ?', [$t['id']]); audit($user, 'delete', 'typology', $t['id'], "Tipologia {$t['name']}", null); }
+        send(['ok' => true]);
+    }
+
+    // ---------- Unidades ----------
+    if ($m('POST', '/admin/developments/(\d+)/units/bulk')) {
+        $user = requirePerm('write');
+        $b = body();
+        $ids = array_map('intval', $b['ids'] ?? []);
+        if (!$ids) fail(400, 'Selecione unidades');
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $status = $b['status'] ?? null; $adj = $b['adjustPercent'] ?? null;
+        if ($status) q("UPDATE units SET status = ?, updated_at = datetime('now') WHERE development_id = ? AND id IN ($ph)", array_merge([$status, (int)$id], $ids));
+        if ($adj) q("UPDATE units SET price = ROUND(price * (1 + ? / 100.0), 2), updated_at = datetime('now') WHERE development_id = ? AND id IN ($ph) AND price IS NOT NULL", array_merge([(float)$adj, (int)$id], $ids));
+        audit($user, 'update', 'unit', null, 'Atualização em massa de ' . count($ids) . ' unidades' . ($status ? " → $status" : '') . ($adj ? " reajuste $adj%" : ''), null);
+        send(['ok' => true]);
+    }
+    if ($m('POST', '/admin/developments/(\d+)/units')) {
+        $user = requirePerm('write');
+        $u = pick(body(), UNIT);
+        if (empty($u['number'])) fail(400, 'Número da unidade é obrigatório');
+        $u['tower'] ??= '';
+        try {
+            $x = insert('INSERT INTO units (development_id, ' . implode(',', array_keys($u)) . ') VALUES (?' . str_repeat(', ?', count($u)) . ')', array_merge([(int)$id], array_values($u)));
+        } catch (PDOException $e) {
+            fail(409, 'Unidade já cadastrada nesta torre');
+        }
+        audit($user, 'create', 'unit', $x, "Unidade {$u['tower']} {$u['number']}", null);
+        send(one('SELECT * FROM units WHERE id = ?', [$x]), 201);
+    }
+    if ($m('PUT', '/admin/units/(\d+)')) {
+        $user = requirePerm('write');
+        $before = one('SELECT * FROM units WHERE id = ?', [(int)$id]);
+        if (!$before) fail(404, 'Não encontrado');
+        $u = pick(body(), UNIT);
+        if ($u) q('UPDATE units SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ", updated_at = datetime('now') WHERE id = ?", array_merge(array_values($u), [$before['id']]));
+        audit($user, 'update', 'unit', $before['id'], "Unidade {$before['tower']} {$before['number']}", diffObjects($before, $u, array_keys($u)));
+        send(one('SELECT * FROM units WHERE id = ?', [$before['id']]));
+    }
+    if ($m('DELETE', '/admin/units/(\d+)')) {
+        $user = requirePerm('write');
+        $u = one('SELECT * FROM units WHERE id = ?', [(int)$id]);
+        if ($u) { q('DELETE FROM units WHERE id = ?', [$u['id']]); audit($user, 'delete', 'unit', $u['id'], "Unidade {$u['tower']} {$u['number']}", null); }
+        send(['ok' => true]);
+    }
+
+    // ---------- Mídia ----------
+    if ($m('POST', '/admin/developments/(\d+)/media')) {
+        $user = requirePerm('write');
+        $devId = (int)$id;
+        $kind = $_POST['kind'] ?? 'foto';
+        $title = $_POST['title'] ?? '';
+        $files = array_merge(uploadedFiles('files'), uploadedFiles('files[]'));
+        $out = [];
+        foreach ($files as $f) {
+            $name = storeUpload($f);
+            $out[] = insert('INSERT INTO media (development_id, kind, title, url, sort) VALUES (?, ?, ?, ?, 0)', [$devId, $kind, $title ?: $f['name'], "/uploads/$name"]);
+        }
+        if (!empty($_POST['url'])) {
+            if (!preg_match('#^https?://#i', $_POST['url'])) fail(400, 'URL inválida');
+            $out[] = insert('INSERT INTO media (development_id, kind, title, url, sort) VALUES (?, ?, ?, ?, 0)', [$devId, $kind, $title ?: $_POST['url'], $_POST['url']]);
+        }
+        if (!$files && empty($_POST['url']) && ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && empty($_POST)) fail(400, 'Envio acima do limite do servidor (post_max_size)');
+        audit($user, 'create', 'media', $devId, count($out) . " arquivo(s) em $kind", null);
+        send(['ids' => $out], 201);
+    }
+    if ($m('PUT', '/admin/media/(\d+)')) {
+        requirePerm('write');
+        $mm = pick(body(), ['kind', 'title', 'sort']);
+        if ($mm) q('UPDATE media SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($mm))) . ' WHERE id = ?', array_merge(array_values($mm), [(int)$id]));
+        send(['ok' => true]);
+    }
+    if ($m('DELETE', '/admin/media/(\d+)')) {
+        $user = requirePerm('write');
+        $x = one('SELECT * FROM media WHERE id = ?', [(int)$id]);
+        if ($x) { q('DELETE FROM media WHERE id = ?', [$x['id']]); audit($user, 'delete', 'media', $x['development_id'], "Removeu {$x['title']}", null); }
+        send(['ok' => true]);
+    }
+
+    // ---------- Importação / exportação ----------
+    $xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if ($m('GET', '/admin/import/template.xlsx')) { requirePerm('read'); sendFile(buildTemplate(), 'modelo-importacao.xlsx', $xlsxType); }
+    if ($m('GET', '/admin/export.xlsx')) { requirePerm('read'); sendFile(exportWorkbook(), 'empreendimentos-' . date('Y-m-d') . '.xlsx', $xlsxType); }
+    if ($m('POST', '/admin/import')) {
+        $user = requirePerm('import');
+        $f = uploadedFiles('file')[0] ?? null;
+        if (!$f) fail(400, 'Envie um arquivo');
+        if ($f['error'] !== UPLOAD_ERR_OK) fail(400, uploadErrorMessage((int)$f['error']));
+        try {
+            $parsed = parseUpload($f['tmp_name'], $f['name']);
+        } catch (RuntimeException $e) {
+            fail(400, $e->getMessage());
+        }
+        if (($_GET['dryRun'] ?? '') === '1') {
+            $existing = array_flip(array_filter(array_column(all('SELECT source_key FROM developments'), 'source_key')));
+            send([
+                'preview' => array_map(fn($d) => ['name' => $d['name'], 'region' => $d['region'] ?? null, 'status' => $d['status'] ?? null, 'min_price' => $d['min_price'] ?? null, 'isNew' => !isset($existing[$d['source_key'] ?? ''])], array_slice($parsed['developments'], 0, 200)),
+                'developments' => count($parsed['developments']),
+                'units' => count($parsed['units']),
+            ]);
+        }
+        send(commitImport($parsed, $user, str_ends_with(strtolower($f['name']), '.json') ? 'tabelao' : 'planilha'));
+    }
+
+    // ---------- Sincronização (feita pelo agente no computador do escritório) ----------
+    if ($m('GET', '/admin/sync')) {
+        requirePerm('read');
+        send(['mode' => 'agente', 'agentLastSeen' => getSetting('agent_last_seen'), 'state' => ['running' => false], 'runs' => all('SELECT * FROM sync_runs ORDER BY id DESC LIMIT 20')]);
+    }
+    if ($m('POST', '/admin/sync') || $m('POST', '/admin/drive-import')) {
+        requirePerm('sync');
+        fail(409, 'Nesta hospedagem a coleta é feita pelo computador do escritório (todo dia às 7h). Para rodar agora, execute "Vitrine - Sincronizacao diaria" no Agendador de Tarefas desse computador.');
+    }
+    if ($m('GET', '/admin/drive-import')) {
+        requirePerm('read');
+        send(['mode' => 'agente', 'running' => false, 'last' => getSetting('last_drive_import'), 'lastStats' => json_decode(getSetting('last_drive_stats') ?? 'null', true)]);
+    }
+
+    // ---------- Usuários ----------
+    if ($m('GET', '/admin/users')) {
+        requirePerm('users');
+        $users = all('SELECT id, name, email, role, active, created_at, password_hash FROM users ORDER BY name');
+        foreach ($users as &$u) { $u['needs_password'] = str_starts_with($u['password_hash'], 'scrypt$'); unset($u['password_hash']); }
+        send(['roles' => array_keys(ROLES), 'users' => $users]);
+    }
+    if ($m('POST', '/admin/users')) {
+        $user = requirePerm('users');
+        $b = body();
+        $name = $b['name'] ?? ''; $email = $b['email'] ?? ''; $pw = (string)($b['password'] ?? ''); $role = $b['role'] ?? 'editor';
+        if (!$name || !$email || strlen($pw) < 8) fail(400, 'Nome, e-mail e senha (mín. 8 caracteres) são obrigatórios');
+        if (!isset(ROLES[$role])) fail(400, 'Papel inválido');
+        try {
+            $x = insert('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)', [$name, $email, hashPassword($pw), $role]);
+        } catch (PDOException $e) {
+            fail(409, 'E-mail já cadastrado');
+        }
+        audit($user, 'create', 'user', $x, "Usuário $email ($role)", null);
+        send(['id' => $x], 201);
+    }
+    if ($m('PUT', '/admin/users/(\d+)')) {
+        $user = requirePerm('users');
+        $uid = (int)$id;
+        $b = body();
+        $before = one('SELECT id, name, email, role, active FROM users WHERE id = ?', [$uid]);
+        if (!$before) fail(404, 'Não encontrado');
+        $u = pick($b, ['name', 'role', 'active']);
+        if (!empty($u['role']) && !isset(ROLES[$u['role']])) fail(400, 'Papel inválido');
+        if ($uid === $user['id'] && ((!empty($u['role']) && $u['role'] !== 'admin') || (array_key_exists('active', $u) && !$u['active']))) fail(400, 'Você não pode remover seu próprio acesso de administrador');
+        if (array_key_exists('active', $u)) $u['active'] = $u['active'] ? 1 : 0;
+        if ($u) q('UPDATE users SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ' WHERE id = ?', array_merge(array_values($u), [$uid]));
+        if (!empty($b['password'])) {
+            if (strlen((string)$b['password']) < 8) fail(400, 'Senha muito curta');
+            q('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword((string)$b['password']), $uid]);
+            q('DELETE FROM sessions WHERE user_id = ?', [$uid]);
+        }
+        if (($u['active'] ?? null) === 0) q('DELETE FROM sessions WHERE user_id = ?', [$uid]);
+        audit($user, 'update', 'user', $uid, "Usuário {$before['email']}", diffObjects($before, $u, array_keys($u)) + (!empty($b['password']) ? ['senha' => ['***', 'alterada']] : []));
+        send(['ok' => true]);
+    }
+
+    // ---------- Histórico ----------
+    if ($m('GET', '/admin/audit')) {
+        requirePerm('read');
+        $where = []; $args = [];
+        if (!empty($_GET['entity'])) { $where[] = 'entity = ?'; $args[] = $_GET['entity']; }
+        if (!empty($_GET['entityId'])) { $where[] = 'entity_id = ?'; $args[] = (int)$_GET['entityId']; }
+        if (!empty($_GET['action'])) { $where[] = 'action = ?'; $args[] = $_GET['action']; }
+        $limit = min((int)($_GET['limit'] ?? 0) ?: 100, 500);
+        $offset = (int)($_GET['offset'] ?? 0);
+        send(all('SELECT * FROM audit_log ' . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY id DESC LIMIT ? OFFSET ?', array_merge($args, [$limit, $offset])));
+    }
+}

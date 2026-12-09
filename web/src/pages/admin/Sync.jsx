@@ -30,13 +30,23 @@ export default function Sync() {
     <>
       <div className="admin-top">
         <div><h1>Sincronização com o Tabelão Online</h1><p>Lê a interface pública da fonte e atualiza status, valores, metragens, entrega, unidades, faixas de renda e links.</p></div>
-        {can('sync') && (
+        {can('sync') && s?.mode !== 'agente' && (
           <button className="btn btn-primary" onClick={start} disabled={s?.state?.running}>
             <RefreshCw size={16} className={s?.state?.running ? 'spin' : ''} /> {s?.state?.running ? `Sincronizando (${s.state.step})…` : 'Sincronizar agora'}
           </button>
         )}
       </div>
       {err && <div className="error-box" style={{ marginBottom: 14 }}>{err}</div>}
+      {s?.mode === 'agente' && (
+        <div className="panel">
+          <h2>Coleta pelo computador do escritório</h2>
+          <p style={{ fontSize: 14, color: 'var(--ink-2)', margin: 0 }}>
+            Esta hospedagem não roda navegador automatizado. Todo dia às 7h o computador do escritório lê a fonte e as pastas do Drive e envia o resultado para cá.
+            Para atualizar fora do horário, execute a tarefa “Vitrine - Sincronizacao diaria” no Agendador de Tarefas desse computador.
+          </p>
+          <p style={{ fontSize: 13.5, marginTop: 8 }}>Último contato do agente: {s.agentLastSeen ? dateBR(s.agentLastSeen, true) : 'ainda não conectou'}</p>
+        </div>
+      )}
       <div className="panel">
         <h2>Como funciona</h2>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, color: 'var(--ink-2)', display: 'grid', gap: 6 }}>
@@ -44,13 +54,13 @@ export default function Sync() {
           <li>Duração típica: 3 a 4 minutos para ~66 empreendimentos. O arquivo bruto de cada coleta fica salvo em <code>data/raw/</code>.</li>
           <li>Campos editoriais (descrição, condições comerciais, promoção, fotos, coordenadas, tipologias e unidades) nunca são sobrescritos.</li>
           <li>Empreendimentos que deixam de aparecer na fonte são ocultados (não apagados) — somente quando a coleta trouxe a lista completa.</li>
-          <li>Para rodar de forma agendada: <code>npm run sync</code> no Agendador de Tarefas do Windows ou cron.</li>
+          {s?.mode !== 'agente' && <li>Para rodar de forma agendada: <code>npm run sync</code> no Agendador de Tarefas do Windows ou cron.</li>}
         </ul>
       </div>
       <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>Fotos, plantas e documentos do Google Drive</h2>
-          {can('sync') && <button className="btn" onClick={startDrive} disabled={dr?.running}><RefreshCw size={16} className={dr?.running ? 'spin' : ''} /> {dr?.running ? 'Importando…' : 'Importar material do Drive'}</button>}
+          {can('sync') && dr?.mode !== 'agente' && <button className="btn" onClick={startDrive} disabled={dr?.running}><RefreshCw size={16} className={dr?.running ? 'spin' : ''} /> {dr?.running ? 'Importando…' : 'Importar material do Drive'}</button>}
         </div>
         <p className="muted" style={{ fontSize: 13.5 }}>
           Lê a pasta pública "Tabela/Book" de cada empreendimento. Imagens são copiadas em 1600 px; tabelas, books, memoriais e vídeos ficam vinculados ao Drive para abrir sempre a versão vigente.

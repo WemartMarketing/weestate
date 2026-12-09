@@ -5,9 +5,17 @@ cd /d "%~dp0.."
 if not exist "data\logs" mkdir "data\logs"
 set LOG=data\logs\sync-%date:~-4%-%date:~3,2%-%date:~0,2%.log
 echo ==== %date% %time% - inicio ==== >> "%LOG%"
+REM Site hospedado na HostGator: o agente coleta aqui e envia ao site.
+if exist "data\hostgator.json" goto hostgator
 "C:\Program Files\nodejs\node.exe" scripts\sync-tabelao.js >> "%LOG%" 2>&1
 echo ---- sync-tabelao terminou com codigo %errorlevel% ---- >> "%LOG%"
 "C:\Program Files\nodejs\node.exe" scripts\import-drive.js >> "%LOG%" 2>&1
 echo ---- import-drive terminou com codigo %errorlevel% ---- >> "%LOG%"
 "C:\Program Files\nodejs\node.exe" scripts\geocode.js >> "%LOG%" 2>&1
+echo ==== %date% %time% - fim ==== >> "%LOG%"
+exit /b
+
+:hostgator
+"C:\Program Files\nodejs\node.exe" scripts\agente-hostgator.js >> "%LOG%" 2>&1
+echo ---- agente-hostgator terminou com codigo %errorlevel% ---- >> "%LOG%"
 echo ==== %date% %time% - fim ==== >> "%LOG%"

@@ -193,7 +193,7 @@ function Media({ dev, reload, readOnly }) {
     const fd = new FormData();
     fd.append('kind', kind);
     if (title) fd.append('title', title);
-    for (const f of files || []) fd.append('files', f);
+    for (const f of files || []) fd.append('files[]', f);
     if (!files && url) fd.append('url', url);
     try { await api(`/admin/developments/${dev.id}/media`, { method: 'POST', form: fd }); setUrl(''); setTitle(''); reload(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };

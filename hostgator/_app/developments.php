@@ -1,0 +1,200 @@
+<?php
+// Leitura/gravação de empreendimentos (porta de server/developments.js e routes/public.js).
+declare(strict_types=1);
+
+const DEV_FIELDS = [
+    'name', 'developer', 'status', 'region', 'address', 'neighborhood', 'city', 'lat', 'lng',
+    'min_price', 'area_label', 'area_min', 'area_max', 'dorms_label', 'dorms_min', 'dorms_max',
+    'parking_label', 'parking_min', 'parking_max', 'outdoor_area', 'delivery_label', 'delivery_date',
+    'units_available', 'book_url', 'cover_url', 'description', 'commercial_conditions', 'promotion',
+    'source_updated_at', 'published',
+];
+// Campos vindos da fonte; editoriais (descrição, condições, capa, coordenadas) nunca são apagados pela sync.
+const SYNC_FIELDS = [
+    'name', 'status', 'region', 'address', 'neighborhood', 'city', 'min_price', 'area_label', 'area_min',
+    'area_max', 'dorms_label', 'dorms_min', 'dorms_max', 'parking_label', 'parking_min', 'parking_max',
+    'outdoor_area', 'delivery_label', 'delivery_date', 'units_available', 'book_url', 'source_updated_at',
+];
+
+const SORTS = [
+    'relevancia' => "(min_price IS NULL), CASE status WHEN 'Novidade' THEN 0 WHEN 'Lançamento' THEN 1 WHEN 'Lançado' THEN 2 WHEN 'Em Obras' THEN 3 WHEN 'Entregue' THEN 4 ELSE 5 END, name",
+    'preco_asc' => 'min_price IS NULL, min_price ASC',
+    'preco_desc' => 'min_price IS NULL, min_price DESC',
+    'entrega' => 'delivery_date IS NULL, delivery_date ASC',
+    'nome' => 'name COLLATE NOCASE',
+    'unidades' => 'units_available IS NULL, units_available DESC',
+    'atualizacao' => 'source_updated_at DESC, updated_at DESC',
+];
+
+function csvParam($v): array { return $v === null || $v === '' ? [] : array_values(array_filter(explode(',', (string)$v), fn($x) => $x !== '')); }
+
+function listDevelopments(array $q, bool $includeUnpublished = false): array
+{
+    $where = []; $args = [];
+    if (!$includeUnpublished) $where[] = 'd.published = 1';
+    $inList = function (string $col, array $vals) use (&$where, &$args) {
+        if (!$vals) return;
+        $where[] = "$col IN (" . implode(',', array_fill(0, count($vals), '?')) . ')';
+        array_push($args, ...$vals);
+    };
+    if (!empty($q['q'])) {
+        $term = '%' . trim((string)$q['q']) . '%';
+        $where[] = '(d.name LIKE ? OR d.address LIKE ? OR d.neighborhood LIKE ? OR d.developer LIKE ?)';
+        array_push($args, $term, $term, $term, $term);
+    }
+    $inList('d.region', csvParam($q['region'] ?? null));
+    $inList('d.status', csvParam($q['status'] ?? null));
+    $inList('d.outdoor_area', csvParam($q['outdoor'] ?? null));
+    if (!empty($q['minPrice'])) { $where[] = 'd.min_price >= ?'; $args[] = (float)$q['minPrice']; }
+    if (!empty($q['maxPrice'])) { $where[] = 'd.min_price <= ?'; $args[] = (float)$q['maxPrice']; }
+    $dorms = array_map('intval', csvParam($q['dorms'] ?? null));
+    if ($dorms) {
+        $parts = [];
+        foreach ($dorms as $n) {
+            if ($n >= 3) $parts[] = 'd.dorms_max >= 3';
+            else { $parts[] = '(d.dorms_min <= ? AND d.dorms_max >= ?)'; array_push($args, $n, $n); }
+        }
+        $where[] = '(' . implode(' OR ', $parts) . ')';
+    }
+    if (($q['parking'] ?? '') === 'com') $where[] = 'd.parking_max > 0';
+    if (($q['parking'] ?? '') === 'sem') $where[] = 'd.parking_min = 0';
+    $bands = csvParam($q['band'] ?? null);
+    if ($bands) {
+        $where[] = 'EXISTS (SELECT 1 FROM income_bands b WHERE b.development_id = d.id AND b.code IN (' . implode(',', array_fill(0, count($bands), '?')) . '))';
+        array_push($args, ...$bands);
+    }
+    if (($q['promo'] ?? '') === '1') $where[] = "COALESCE(d.promotion, '') <> ''";
+    if (!empty($q['deliveryUntil'])) { $where[] = 'd.delivery_date <= ?'; $args[] = (string)$q['deliveryUntil']; }
+    $order = SORTS[$q['sort'] ?? ''] ?? SORTS['relevancia'];
+    $rows = all(
+        "SELECT d.id, d.slug, d.name, d.developer, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
+          d.min_price, d.area_label, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
+          d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
+          COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
+          (SELECT group_concat(code, ',') FROM income_bands b WHERE b.development_id = d.id) AS bands
+         FROM developments d " . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order",
+        $args
+    );
+    foreach ($rows as &$r) $r['bands'] = $r['bands'] ? explode(',', $r['bands']) : [];
+    return $rows;
+}
+
+function getDevelopmentFull(string $where, $val): ?array
+{
+    $d = one("SELECT * FROM developments WHERE $where = ?", [$val]);
+    if (!$d) return null;
+    $d['income_bands'] = all('SELECT code, income_limit FROM income_bands WHERE development_id = ? ORDER BY code', [$d['id']]);
+    $d['typologies'] = all('SELECT * FROM typologies WHERE development_id = ? ORDER BY sort, area', [$d['id']]);
+    $d['units'] = all('SELECT * FROM units WHERE development_id = ? ORDER BY tower, CAST(number AS INTEGER), number', [$d['id']]);
+    $d['media'] = all('SELECT * FROM media WHERE development_id = ? ORDER BY kind, sort, id', [$d['id']]);
+    return $d;
+}
+
+function uniqueSlug(string $base, ?int $exceptId = null): string
+{
+    $base = $base ?: 'empreendimento';
+    $s = $base; $i = 2;
+    while (one('SELECT id FROM developments WHERE slug = ? AND id IS NOT ?', [$s, $exceptId])) $s = $base . '-' . $i++;
+    return $s;
+}
+
+/** Completa campos derivados a partir dos rótulos, quando editados manualmente. */
+function deriveFields(array $d): array
+{
+    $out = $d;
+    foreach (['area', 'dorms', 'parking'] as $k) {
+        if (array_key_exists("{$k}_label", $d) && (!array_key_exists("{$k}_min", $d) || $d["{$k}_min"] === null)) {
+            [$out["{$k}_min"], $out["{$k}_max"]] = parseRange($d["{$k}_label"]);
+        }
+    }
+    if (!empty($d['delivery_label']) && empty($d['delivery_date'])) $out['delivery_date'] = parseDelivery($d['delivery_label']);
+    return $out;
+}
+
+function setBands(int $devId, ?array $bands): void
+{
+    q('DELETE FROM income_bands WHERE development_id = ?', [$devId]);
+    foreach ($bands ?? [] as $b) {
+        if (!empty($b['code'])) q('INSERT OR IGNORE INTO income_bands (development_id, code, income_limit) VALUES (?, ?, ?)', [$devId, strtoupper((string)$b['code']), $b['income_limit'] ?? null]);
+    }
+}
+function getBands(int $devId): array { return all('SELECT code, income_limit FROM income_bands WHERE development_id = ? ORDER BY code', [$devId]); }
+
+function createDevelopment(array $data, ?array $user, string $source = 'manual'): int
+{
+    $d = deriveFields($data);
+    $cols = array_values(array_filter(DEV_FIELDS, fn($f) => array_key_exists($f, $d)));
+    $slug = uniqueSlug(slugify($d['slug'] ?? $d['name']));
+    $id = insert(
+        'INSERT INTO developments (slug, source, source_key' . ($cols ? ', ' . implode(', ', $cols) : '') . ') VALUES (?, ?, ?' . str_repeat(', ?', count($cols)) . ')',
+        array_merge([$slug, $d['source'] ?? $source, $d['source_key'] ?? null], array_map(fn($c) => $d[$c] ?? null, $cols))
+    );
+    if (isset($d['income_bands'])) setBands($id, $d['income_bands']);
+    audit($user, 'create', 'development', $id, "Criou {$d['name']}", null);
+    return $id;
+}
+
+function updateDevelopment(int $id, array $data, ?array $user, array $fields = DEV_FIELDS, string $action = 'update'): ?array
+{
+    $before = one('SELECT * FROM developments WHERE id = ?', [$id]);
+    if (!$before) return null;
+    $d = deriveFields($data);
+    $cols = array_values(array_filter($fields, fn($f) => array_key_exists($f, $d)));
+    $diff = diffObjects($before, $d, $cols);
+    if (isset($d['income_bands']) && is_array($d['income_bands'])) {
+        $prev = json_encode(array_map(fn($b) => [$b['code'], $b['income_limit']], getBands($id)));
+        $nb = $d['income_bands'];
+        usort($nb, fn($a, $b) => strcmp((string)$a['code'], (string)$b['code']));
+        $next = json_encode(array_map(fn($b) => [$b['code'], $b['income_limit'] ?? null], $nb));
+        if ($prev !== $next) $diff['income_bands'] = [$prev, $next];
+        setBands($id, $d['income_bands']);
+    }
+    if ($diff) {
+        $changed = array_values(array_filter($cols, fn($c) => isset($diff[$c])));
+        if ($changed) {
+            q('UPDATE developments SET ' . implode(', ', array_map(fn($c) => "$c = ?", $changed)) . ", updated_at = datetime('now') WHERE id = ?",
+                array_merge(array_map(fn($c) => $d[$c] ?? null, $changed), [$id]));
+        } else {
+            q("UPDATE developments SET updated_at = datetime('now') WHERE id = ?", [$id]);
+        }
+        audit($user, $action, 'development', $id, ($action === 'sync' ? 'Sincronizou ' : 'Editou ') . $before['name'], $diff);
+    }
+    return $diff;
+}
+
+/** Upsert de registros normalizados (sync ou planilha). Ausentes na fonte só são ocultados na sync completa. */
+function upsertFromSource(array $records, ?array $user, string $source = 'tabelao', bool $fullSync = false): array
+{
+    $stats = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0, 'errors' => []];
+    tx(function () use ($records, $user, $source, $fullSync, &$stats) {
+        $seen = [];
+        foreach ($records as $rec) {
+            try {
+                if (empty($rec['name'])) throw new RuntimeException('registro sem nome');
+                $key = $rec['source_key'] ?? null ?: slugify($rec['name'] . '-' . ($rec['address'] ?? ''));
+                $seen[$key] = true;
+                $existing = one('SELECT id FROM developments WHERE source_key = ?', [$key]);
+                if (!$existing) {
+                    createDevelopment(array_merge($rec, ['source_key' => $key, 'source' => $source]), $user, $source);
+                    $stats['created']++;
+                } else {
+                    $diff = updateDevelopment((int)$existing['id'], array_merge($rec, ['published' => 1]), $user, array_merge(SYNC_FIELDS, ['published']), $source === 'tabelao' ? 'sync' : 'import');
+                    $diff ? $stats['updated']++ : $stats['unchanged']++;
+                }
+            } catch (Throwable $e) {
+                $stats['errors'][] = ($rec['name'] ?? '?') . ': ' . $e->getMessage();
+            }
+        }
+        if ($fullSync) {
+            foreach (all('SELECT id, source_key, name FROM developments WHERE source = ? AND published = 1', [$source]) as $r) {
+                if (!isset($seen[$r['source_key']])) {
+                    q("UPDATE developments SET published = 0, updated_at = datetime('now') WHERE id = ?", [$r['id']]);
+                    audit($user, 'sync', 'development', $r['id'], "Ocultou {$r['name']} (não consta mais na fonte)", ['published' => [1, 0]]);
+                    $stats['unpublished']++;
+                }
+            }
+        }
+    });
+    setSetting('last_commercial_update', nowIso());
+    return $stats;
+}

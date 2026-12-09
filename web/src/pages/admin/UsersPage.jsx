@@ -42,7 +42,7 @@ export default function UsersPage() {
             <tbody>{data.users.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}{u.id === user.id && <span className="tag" style={{ marginLeft: 6 }}>você</span>}</td>
-                <td>{u.email}</td>
+                <td>{u.email}{u.needs_password && <span className="tag tone-amber" style={{ marginLeft: 6 }} title="Criado no computador: defina uma senha nova para usar no site">senha pendente</span>}</td>
                 <td><select className="select" style={{ height: 32, width: 120 }} value={u.role} disabled={u.id === user.id} onChange={(e) => upd(u, { role: e.target.value })}>{data.roles.map((r) => <option key={r}>{r}</option>)}</select></td>
                 <td><input type="checkbox" checked={!!u.active} disabled={u.id === user.id} onChange={(e) => upd(u, { active: e.target.checked })} aria-label="Ativo" /></td>
                 <td>{dateBR(u.created_at)}</td>

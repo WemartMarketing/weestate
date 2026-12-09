@@ -14,7 +14,9 @@
     "sync": "node scripts/sync-tabelao.js",
     "import": "node scripts/import-file.js",
     "geocode": "node scripts/geocode.js",
-    "import-drive": "node scripts/import-drive.js"
+    "import-drive": "node scripts/import-drive.js",
+    "hostgator": "node scripts/build-hostgator.js",
+    "agente": "node scripts/agente-hostgator.js"
   },
   "engines": {
     "node": ">=22.5"
