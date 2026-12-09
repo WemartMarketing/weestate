@@ -1,5 +1,9 @@
-node_modules
-data/
-web/dist
-.env
-deploy/
+# Dados que vivem só no servidor: um git pull nunca pode sobrescrevê-los.
+_dados/*
+!_dados/.htaccess
+uploads/*
+!uploads/.htaccess
+# Criados pelo próprio servidor (AutoSSL e log de erros do PHP no cPanel)
+.well-known/
+error_log
+**/error_log
