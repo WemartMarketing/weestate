@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: vitrine-empreendimentos
+    runtime: docker
+    plan: starter
+    region: virginia
+    healthCheckPath: /api/meta
+    disk:
+      name: dados
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SYNC_HOUR
+        value: "7"
