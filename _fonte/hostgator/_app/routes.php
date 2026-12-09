@@ -56,9 +56,12 @@ function route(string $method, string $path): void
             'lastCommercialUpdate' => getSetting('last_commercial_update'), 'lastSourceUpdate' => $last,
             'regions' => $distinct('region'), 'statuses' => $distinct('status'), 'outdoor' => $distinct('outdoor_area'),
             'bands' => array_column(all('SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
+            'developers' => $distinct('developer'), 'neighborhoods' => $distinct('neighborhood'), 'cities' => $distinct('city'),
+            'typologies' => array_column(all('SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
         ]);
     }
     if ($m('GET', '/developments')) send(listDevelopments($_GET));
+    if ($m('GET', '/map')) send(mapSearch($_GET));
     if ($m('GET', '/developments/([^/]+)')) {
         $d = getDevelopmentFull('slug', urldecode($id));
         if (!$d || (!$d['published'] && !currentUser())) fail(404, 'Empreendimento não encontrado');

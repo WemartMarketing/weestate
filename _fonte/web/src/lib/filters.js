@@ -1,6 +1,7 @@
 // Filtros aplicados no navegador (busca instantânea). Estado guardado na URL.
-export const KEYS = ['q', 'region', 'status', 'dorms', 'parking', 'band', 'outdoor', 'min', 'max', 'until', 'sort', 'view'];
-const LIST_KEYS = ['region', 'status', 'dorms', 'band', 'outdoor'];
+// O mesmo conjunto de chaves é enviado para GET /api/map (ver docs/MAPA.md).
+export const KEYS = ['q', 'region', 'status', 'dorms', 'parking', 'band', 'outdoor', 'dev', 'bairro', 'cidade', 'tipo', 'min', 'max', 'amin', 'amax', 'until', 'sort', 'view', 'mock'];
+export const LIST_KEYS = ['region', 'status', 'dorms', 'band', 'outdoor', 'dev', 'bairro', 'cidade', 'tipo'];
 
 export function readFilters(sp) {
   const f = {};
@@ -40,6 +41,18 @@ export function applyFilters(items, f) {
     if (f.status.length && !f.status.includes(d.status)) return false;
     if (f.outdoor.length && !f.outdoor.includes(d.outdoor_area)) return false;
     if (f.band.length && !(d.bands || []).some((b) => f.band.includes(b))) return false;
+    if (f.dev.length && !f.dev.includes(d.developer)) return false;
+    if (f.bairro.length && !f.bairro.includes(d.neighborhood)) return false;
+    if (f.cidade.length && !f.cidade.includes(d.city)) return false;
+    if (f.tipo.length && !(d.typologies || []).some((t) => f.tipo.includes(t))) return false;
+    if (f.amin || f.amax) {
+      // Metragem: o intervalo do empreendimento precisa cruzar o intervalo pedido.
+      let mn = d.area_min, mx = d.area_max;
+      if (mn == null) [mn, mx] = rangeOf(d.area_label);
+      if (mn == null) return false;
+      if (f.amin && !((mx ?? mn) >= Number(f.amin))) return false;
+      if (f.amax && !(mn <= Number(f.amax))) return false;
+    }
     if (f.dorms.length) {
       const [mn, mx] = rangeOf(d.dorms_label);
       if (mn == null) return false;
@@ -78,5 +91,5 @@ function rangeOf(label) {
 }
 
 export function activeCount(f) {
-  return ['region', 'status', 'dorms', 'band', 'outdoor'].reduce((s, k) => s + (f[k].length ? 1 : 0), 0) + (f.parking ? 1 : 0) + (f.min || f.max ? 1 : 0) + (f.until ? 1 : 0);
+  return LIST_KEYS.reduce((s, k) => s + (f[k].length ? 1 : 0), 0) + (f.parking ? 1 : 0) + (f.min || f.max ? 1 : 0) + (f.amin || f.amax ? 1 : 0) + (f.until ? 1 : 0);
 }

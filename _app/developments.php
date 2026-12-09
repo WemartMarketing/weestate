@@ -28,7 +28,13 @@ const SORTS = [
 
 function csvParam($v): array { return $v === null || $v === '' ? [] : array_values(array_filter(explode(',', (string)$v), fn($x) => $x !== '')); }
 
-function listDevelopments(array $q, bool $includeUnpublished = false): array
+/**
+ * Filtros comuns à lista e ao mapa. Aceita as chaves da URL do site (web/src/lib/filters.js):
+ * q, region, status, outdoor, band, dev, bairro, cidade, tipo, dorms, parking, min, max, amin, amax, until
+ * e também os nomes antigos (minPrice, maxPrice, deliveryUntil).
+ * @return array{0: string[], 1: array}
+ */
+function devFilters(array $q, bool $includeUnpublished = false): array
 {
     $where = []; $args = [];
     if (!$includeUnpublished) $where[] = 'd.published = 1';
@@ -37,16 +43,35 @@ function listDevelopments(array $q, bool $includeUnpublished = false): array
         $where[] = "$col IN (" . implode(',', array_fill(0, count($vals), '?')) . ')';
         array_push($args, ...$vals);
     };
+    $q = array_map(fn($v) => is_array($v) ? implode(',', $v) : $v, $q);
     if (!empty($q['q'])) {
-        $term = '%' . trim((string)$q['q']) . '%';
-        $where[] = '(d.name LIKE ? OR d.address LIKE ? OR d.neighborhood LIKE ? OR d.developer LIKE ?)';
-        array_push($args, $term, $term, $term, $term);
+        // Cada palavra precisa aparecer em algum campo (igual à busca do site).
+        foreach (preg_split('/\s+/', trim((string)$q['q'])) as $word) {
+            if ($word === '') continue;
+            $term = '%' . $word . '%';
+            $where[] = '(d.name LIKE ? OR d.address LIKE ? OR d.neighborhood LIKE ? OR d.region LIKE ? OR d.status LIKE ? OR d.developer LIKE ?
+              OR EXISTS (SELECT 1 FROM income_bands qb WHERE qb.development_id = d.id AND qb.code LIKE ?))';
+            array_push($args, $term, $term, $term, $term, $term, $term, $term);
+        }
     }
     $inList('d.region', csvParam($q['region'] ?? null));
     $inList('d.status', csvParam($q['status'] ?? null));
     $inList('d.outdoor_area', csvParam($q['outdoor'] ?? null));
-    if (!empty($q['minPrice'])) { $where[] = 'd.min_price >= ?'; $args[] = (float)$q['minPrice']; }
-    if (!empty($q['maxPrice'])) { $where[] = 'd.min_price <= ?'; $args[] = (float)$q['maxPrice']; }
+    $inList('d.developer', csvParam($q['dev'] ?? null));
+    $inList('d.neighborhood', csvParam($q['bairro'] ?? null));
+    $inList('d.city', csvParam($q['cidade'] ?? null));
+    $tipos = csvParam($q['tipo'] ?? null);
+    if ($tipos) {
+        $where[] = 'EXISTS (SELECT 1 FROM typologies t WHERE t.development_id = d.id AND t.name IN (' . implode(',', array_fill(0, count($tipos), '?')) . '))';
+        array_push($args, ...$tipos);
+    }
+    $min = $q['min'] ?? $q['minPrice'] ?? '';
+    $max = $q['max'] ?? $q['maxPrice'] ?? '';
+    if ($min !== '' && $min !== null) { $where[] = 'd.min_price >= ?'; $args[] = (float)$min; }
+    if ($max !== '' && $max !== null) { $where[] = 'd.min_price <= ?'; $args[] = (float)$max; }
+    // Metragem: o intervalo do empreendimento precisa cruzar o pedido.
+    if (($q['amin'] ?? '') !== '') { $where[] = 'COALESCE(d.area_max, d.area_min) >= ?'; $args[] = (float)$q['amin']; }
+    if (($q['amax'] ?? '') !== '') { $where[] = 'd.area_min <= ?'; $args[] = (float)$q['amax']; }
     $dorms = array_map('intval', csvParam($q['dorms'] ?? null));
     if ($dorms) {
         $parts = [];
@@ -64,19 +89,85 @@ function listDevelopments(array $q, bool $includeUnpublished = false): array
         array_push($args, ...$bands);
     }
     if (($q['promo'] ?? '') === '1') $where[] = "COALESCE(d.promotion, '') <> ''";
-    if (!empty($q['deliveryUntil'])) { $where[] = 'd.delivery_date <= ?'; $args[] = (string)$q['deliveryUntil']; }
+    $until = $q['until'] ?? $q['deliveryUntil'] ?? '';
+    if ($until !== '' && $until !== null) { $where[] = 'd.delivery_date <= ?'; $args[] = (string)$until; }
+    return [$where, $args];
+}
+
+/** Colunas devolvidas pela lista e pelo mapa. */
+const DEV_LIST_COLUMNS = "d.id, d.slug, d.name, d.developer, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
+  d.min_price, d.area_label, d.area_min, d.area_max, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
+  d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
+  COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
+  (SELECT GROUP_CONCAT(code ORDER BY code SEPARATOR ',') FROM income_bands b WHERE b.development_id = d.id) AS bands,
+  (SELECT GROUP_CONCAT(DISTINCT t.name ORDER BY t.name SEPARATOR '|') FROM typologies t WHERE t.development_id = d.id) AS typologies,
+  NULLIF(GREATEST(COALESCE((SELECT MAX(t.price_from) FROM typologies t WHERE t.development_id = d.id), 0),
+                  COALESCE((SELECT MAX(u.price) FROM units u WHERE u.development_id = d.id AND u.status = 'disponivel'), 0)), 0) AS max_price";
+
+function devListRow(array $r): array
+{
+    $r['bands'] = $r['bands'] ? explode(',', $r['bands']) : [];
+    $r['typologies'] = $r['typologies'] ? explode('|', $r['typologies']) : [];
+    return $r;
+}
+
+function listDevelopments(array $q, bool $includeUnpublished = false): array
+{
+    [$where, $args] = devFilters($q, $includeUnpublished);
+    $order = SORTS[$q['sort'] ?? ''] ?? SORTS['relevancia'];
+    $rows = all('SELECT ' . DEV_LIST_COLUMNS . ' FROM developments d ' . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order", $args);
+    return array_map('devListRow', $rows);
+}
+
+const MAP_LIMIT = 500;
+const MAP_LIMIT_MAX = 2000;
+
+/**
+ * GET /api/map — busca pela área visível do mapa. Mesmo contrato de web/src/lib/mapSearch.js:
+ * { total, inView, shown, limit, noCoords, extent: {s,w,n,e}|null, items: [...] }
+ * bbox = "oeste,sul,leste,norte" (lng,lat,lng,lat). Sem bbox: considera todos os resultados.
+ */
+function mapSearch(array $q): array
+{
+    [$where, $args] = devFilters($q);
+    $limit = max(1, min(MAP_LIMIT_MAX, (int)($q['limit'] ?? MAP_LIMIT) ?: MAP_LIMIT));
+    $bbox = null;
+    if (!empty($q['bbox'])) {
+        $p = array_map('floatval', explode(',', (string)$q['bbox']));
+        if (count($p) === 4) $bbox = ['w' => min($p[0], $p[2]), 's' => min($p[1], $p[3]), 'e' => max($p[0], $p[2]), 'n' => max($p[1], $p[3])];
+    }
+    $base = $where ? implode(' AND ', $where) : '1=1';
+    $inBox = $bbox ? 'd.lat BETWEEN ? AND ? AND d.lng BETWEEN ? AND ?' : '1=1';
+    $boxArgs = $bbox ? [$bbox['s'], $bbox['n'], $bbox['w'], $bbox['e']] : [];
+
+    // Uma consulta para os totais e o enquadramento de todos os resultados.
+    $agg = one(
+        "SELECT COUNT(d.lat) AS total, SUM(d.lat IS NULL OR d.lng IS NULL) AS no_coords,
+                SUM(d.lat IS NOT NULL AND d.lng IS NOT NULL AND $inBox) AS in_view,
+                MIN(d.lat) s, MAX(d.lat) n, MIN(d.lng) w, MAX(d.lng) e
+           FROM developments d WHERE $base",
+        array_merge($boxArgs, $args)
+    );
     $order = SORTS[$q['sort'] ?? ''] ?? SORTS['relevancia'];
     $rows = all(
-        "SELECT d.id, d.slug, d.name, d.developer, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
-          d.min_price, d.area_label, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
-          d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
-          COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
-          (SELECT GROUP_CONCAT(code ORDER BY code SEPARATOR ',') FROM income_bands b WHERE b.development_id = d.id) AS bands
-         FROM developments d " . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order",
-        $args
+        'SELECT ' . DEV_LIST_COLUMNS . " FROM developments d
+          WHERE $base AND d.lat IS NOT NULL AND d.lng IS NOT NULL AND $inBox
+          ORDER BY $order LIMIT $limit",
+        array_merge($args, $boxArgs)
     );
-    foreach ($rows as &$r) $r['bands'] = $r['bands'] ? explode(',', $r['bands']) : [];
-    return $rows;
+    $keep = ['id', 'slug', 'name', 'developer', 'status', 'region', 'neighborhood', 'city', 'lat', 'lng', 'min_price', 'max_price',
+        'dorms_label', 'area_label', 'parking_label', 'delivery_label', 'delivery_date', 'units_available', 'promotion', 'typologies', 'bands', 'cover_url'];
+    $items = array_map(fn($r) => array_intersect_key(devListRow($r), array_flip($keep)), $rows);
+    $total = (int)$agg['total'];
+    return [
+        'total' => $total,
+        'inView' => (int)$agg['in_view'],
+        'shown' => count($items),
+        'limit' => $limit,
+        'noCoords' => (int)$agg['no_coords'],
+        'extent' => $total ? ['s' => (float)$agg['s'], 'w' => (float)$agg['w'], 'n' => (float)$agg['n'], 'e' => (float)$agg['e']] : null,
+        'items' => $items,
+    ];
 }
 
 function getDevelopmentFull(string $where, $val): ?array

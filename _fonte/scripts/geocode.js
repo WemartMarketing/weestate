@@ -6,7 +6,7 @@ const rows = db.prepare('SELECT id, name, address, neighborhood, city, region FR
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (a) => a.replace(/\bs\/n\b/i, '').replace(/\s+e\s+\d+/, '').replace(/\s{2,}/g, ' ').trim();
 async function search(q) {
-  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`;
+  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&viewbox=-47.25,-23.15,-45.95,-24.05&bounded=1&q=${encodeURIComponent(q)}`;
   const r = await fetch(u, { headers: { 'User-Agent': 'tabelao-imoveis-geocoder/1.0', 'Accept-Language': 'pt-BR' } });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const j = await r.json();
@@ -14,7 +14,7 @@ async function search(q) {
 }
 let ok = 0;
 for (const d of rows) {
-  const city = d.city || 'SP';
+  const city = d.city || 'São Paulo, SP';
   const street = clean(d.address.split(',')[0]);
   const tries = [`${clean(d.address)}, ${city}, Brasil`, `${street}, ${city}, Brasil`, d.neighborhood ? `${d.neighborhood}, ${city}, Brasil` : null].filter(Boolean);
   let hit = null;

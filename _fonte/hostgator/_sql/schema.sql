@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS developments (
   source VARCHAR(20) NOT NULL DEFAULT 'manual', source_key VARCHAR(191) NULL UNIQUE, source_updated_at VARCHAR(32) NULL,
   published TINYINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_dev_region (region), INDEX idx_dev_status (status)
+  INDEX idx_dev_region (region), INDEX idx_dev_status (status), INDEX idx_dev_geo (lat, lng)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS income_bands (

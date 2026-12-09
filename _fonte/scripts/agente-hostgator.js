@@ -125,11 +125,11 @@ async function stepGeocode() {
   log(`Mapa: ${rows.length} endereço(s) sem coordenadas…`);
   const clean = (a) => a.replace(/\bs\/n\b/i, '').replace(/\s+e\s+\d+/, '').replace(/\s{2,}/g, ' ').trim();
   for (const d of rows) {
-    const city = d.city || 'SP';
+    const city = d.city || 'São Paulo, SP';
     const tries = [`${clean(d.address)}, ${city}, Brasil`, `${clean(d.address.split(',')[0])}, ${city}, Brasil`, d.neighborhood ? `${d.neighborhood}, ${city}, Brasil` : null].filter(Boolean);
     for (const q of tries) {
       try {
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'vitrine-empreendimentos-geocoder/1.0', 'Accept-Language': 'pt-BR' } });
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&viewbox=-47.25,-23.15,-45.95,-24.05&bounded=1&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'vitrine-empreendimentos-geocoder/1.0', 'Accept-Language': 'pt-BR' } });
         const j = r.ok ? await r.json() : [];
         await sleep(1100);
         if (j[0]) { await call('POST', '/agent/coords', { id: d.id, lat: Number(j[0].lat), lng: Number(j[0].lon) }); log(`  ✓ ${d.name}`); break; }

@@ -6,26 +6,40 @@ import { FilterBar, MoreFilters } from '../components/Filters.jsx';
 import { DevCard, DevRow, CardSkeletons } from '../components/DevCard.jsx';
 import { readFilters, writeFilters, applyFilters } from '../lib/filters.js';
 
-const MapView = lazy(() => import('../components/MapView.jsx'));
+import { httpSource, createMockSource } from '../lib/mapSource.js';
+
+const MapExplorer = lazy(() => import('../components/map/MapExplorer.jsx'));
 
 const PAGE = 24;
 
 export default function Explore() {
-  const { items, meta, error } = useCatalog();
+  const catalog = useCatalog();
   const [sp, setSp] = useSearchParams();
   const f = useMemo(() => readFilters(sp), [sp]);
   const [drawer, setDrawer] = useState(false);
-  const [hover, setHover] = useState(null);
   const [limit, setLimit] = useState(PAGE);
+  const [mapCount, setMapCount] = useState(null);
+
+  // ?mock=1 troca toda a página por ~4 mil empreendimentos fictícios (teste do mapa).
+  const mockOn = f.mock === '1';
+  const [mock, setMock] = useState(null);
+  useEffect(() => {
+    if (!mockOn) return;
+    const covers = (catalog.items || []).map((d) => d.cover_url).filter(Boolean);
+    if (catalog.items) createMockSource(covers).then(setMock);
+  }, [mockOn, catalog.items]);
+  const src = mockOn ? (mock ? { items: mock.items, meta: mock.meta, error: null } : { items: null, meta: null, error: null }) : catalog;
+  const { items, meta, error } = src;
+  const mapSource = mockOn ? mock : httpSource;
 
   const set = useCallback((patch) => setSp(writeFilters({ ...readFilters(sp), ...patch }), { replace: true }), [sp, setSp]);
-  const clear = () => setSp(writeFilters({ ...readFilters(new URLSearchParams()), view: f.view, sort: f.sort, q: f.q }), { replace: true });
+  const clear = () => setSp(writeFilters({ ...readFilters(new URLSearchParams()), view: f.view, sort: f.sort, q: f.q, mock: f.mock }), { replace: true });
 
   const results = useMemo(() => (items ? applyFilters(items, f) : []), [items, f]);
   useEffect(() => setLimit(PAGE), [sp]);
   useEffect(() => { document.title = 'Empreendimentos · Vitrine'; }, []);
 
-  const safeMeta = meta || { regions: [], statuses: [], bands: [], outdoor: [] };
+  const safeMeta = { regions: [], statuses: [], bands: [], outdoor: [], developers: [], neighborhoods: [], cities: [], typologies: [], ...(meta || {}) };
   const head = (
     <div className="results-head">
       <div>
@@ -62,26 +76,14 @@ export default function Explore() {
   );
 
   return (
-    <main>
+    <main className={f.view === 'mapa' ? 'is-map' : ''}>
       <FilterBar f={f} set={set} meta={safeMeta} clear={clear} onOpenAll={() => setDrawer(true)} />
       {error && <div className="container" style={{ paddingTop: 20 }}><div className="error-box">Não foi possível carregar os dados: {error}</div></div>}
 
       {f.view === 'mapa' ? (
-        <div className="map-layout">
-          <div className="side">
-            {head}
-            {empty}
-            <div className="grid">
-              {!items ? <CardSkeletons n={4} /> : results.slice(0, limit).map((d) => <DevCard key={d.id} d={d} onHover={setHover} />)}
-            </div>
-            {more}
-          </div>
-          <div className="map">
-            <Suspense fallback={<div className="sk" style={{ position: 'absolute', inset: 0, borderRadius: 0 }} />}>
-              <MapView items={results} activeId={hover} />
-            </Suspense>
-          </div>
-        </div>
+        <Suspense fallback={<div className="map-layout v2"><div className="sk" style={{ gridColumn: '1 / -1', borderRadius: 0 }} /></div>}>
+          <MapExplorer f={f} set={set} source={mapSource} mock={mockOn} onCount={setMapCount} />
+        </Suspense>
       ) : (
         <div className="container">
           {head}
@@ -97,7 +99,7 @@ export default function Explore() {
         </div>
       )}
 
-      {drawer && <MoreFilters f={f} set={set} meta={safeMeta} onClose={() => setDrawer(false)} resultCount={results.length} clear={clear} />}
+      {drawer && <MoreFilters f={f} set={set} meta={safeMeta} onClose={() => setDrawer(false)} resultCount={f.view === 'mapa' && mapCount != null ? mapCount : results.length} clear={clear} />}
     </main>
   );
 }

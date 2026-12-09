@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, SlidersHorizontal, X, LayoutGrid, List, Map as MapIcon } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, X, LayoutGrid, List, Map as MapIcon, Search } from 'lucide-react';
 import { useOutsideClose } from './ui.jsx';
 import { REGION_NAMES, BAND_INFO, money } from '../lib/format.js';
 import { activeCount } from '../lib/filters.js';
@@ -66,6 +66,52 @@ function PriceFields({ f, set }) {
   );
 }
 
+const AREA_STEPS = [25, 30, 35, 40, 50, 60, 70, 90, 120, 150, 200];
+
+function AreaFields({ f, set }) {
+  return (
+    <div className="range-row">
+      <select className="select" value={f.amin} onChange={(e) => set({ amin: e.target.value })} aria-label="Metragem mínima">
+        <option value="">Mínima</option>
+        {AREA_STEPS.map((a) => <option key={a} value={a}>{a} m²</option>)}
+      </select>
+      <span className="muted">até</span>
+      <select className="select" value={f.amax} onChange={(e) => set({ amax: e.target.value })} aria-label="Metragem máxima">
+        <option value="">Máxima</option>
+        {AREA_STEPS.map((a) => <option key={a} value={a}>{a} m²</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Lista com busca e caixas de seleção, para listas longas (bairro, construtora, cidade). */
+function CheckList({ options, value, onChange, placeholder, empty = 'Nenhuma opção cadastrada' }) {
+  const [q, setQ] = useState('');
+  const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const shown = q ? options.filter((o) => norm(o).includes(norm(q))) : options;
+  if (!options.length) return <p className="muted" style={{ fontSize: 13 }}>{empty}</p>;
+  return (
+    <div className="checklist">
+      {options.length > 8 && (
+        <label className="checklist-search">
+          <Search size={14} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        </label>
+      )}
+      <div className="checklist-items">
+        {shown.map((o) => (
+          <label key={o} className="check">
+            <input type="checkbox" checked={value.includes(o)} onChange={() => onChange(toggle(value, o))} />
+            <span>{o}</span>
+          </label>
+        ))}
+        {!shown.length && <p className="muted" style={{ fontSize: 13, padding: '6px 2px' }}>Nada encontrado</p>}
+      </div>
+      {value.length > 0 && <button type="button" className="link-btn" onClick={() => onChange([])}>Limpar ({value.length})</button>}
+    </div>
+  );
+}
+
 function deliveryOptions() {
   const y = new Date().getFullYear();
   return [y, y + 1, y + 2, y + 3, y + 4].map((yy) => [`${yy}-12`, `Até dez/${yy}`]);
@@ -81,9 +127,14 @@ export function MoreFilters({ f, set, meta, onClose, resultCount, clear }) {
           <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
         </header>
         <div className="body">
-          <div className="fgroup"><h4>Região</h4><Chips options={meta.regions} value={f.region} onChange={(v) => set({ region: v })} render={(o) => REGION_NAMES[o] || o} /></div>
-          <div className="fgroup"><h4>Estágio</h4><Chips options={meta.statuses} value={f.status} onChange={(v) => set({ status: v })} /></div>
+          <div className="fgroup"><h4>Cidade</h4><CheckList options={meta.cities} value={f.cidade} onChange={(v) => set({ cidade: v })} placeholder="Buscar cidade" /></div>
+          <div className="fgroup"><h4>Zona / região</h4><Chips options={meta.regions} value={f.region} onChange={(v) => set({ region: v })} render={(o) => REGION_NAMES[o] || o} /></div>
+          <div className="fgroup"><h4>Bairro</h4><CheckList options={meta.neighborhoods} value={f.bairro} onChange={(v) => set({ bairro: v })} placeholder="Buscar bairro" /></div>
+          <div className="fgroup"><h4>Construtora</h4><CheckList options={meta.developers} value={f.dev} onChange={(v) => set({ dev: v })} placeholder="Buscar construtora" empty="Nenhuma construtora cadastrada ainda" /></div>
+          <div className="fgroup"><h4>Status</h4><Chips options={meta.statuses} value={f.status} onChange={(v) => set({ status: v })} /></div>
           <div className="fgroup"><h4>Valor a partir de</h4><PriceFields f={f} set={set} /></div>
+          <div className="fgroup"><h4>Tipologia</h4>{meta.typologies.length ? <Chips options={meta.typologies} value={f.tipo} onChange={(v) => set({ tipo: v })} /> : <p className="muted" style={{ fontSize: 13 }}>Nenhuma tipologia cadastrada ainda</p>}</div>
+          <div className="fgroup"><h4>Metragem</h4><AreaFields f={f} set={set} /></div>
           <div className="fgroup"><h4>Dormitórios</h4><Chips options={['1', '2', '3']} value={f.dorms} onChange={(v) => set({ dorms: v })} render={(o) => (o === '3' ? '3+' : o)} /></div>
           <div className="fgroup"><h4>Vagas</h4><Single options={[['com', 'Com vaga'], ['sem', 'Sem vaga']]} value={f.parking} onChange={(v) => set({ parking: v })} /></div>
           <div className="fgroup"><h4>Faixa de renda</h4><Chips options={meta.bands} value={f.band} onChange={(v) => set({ band: v })} render={(o) => BAND_INFO[o] || o} /></div>
@@ -117,6 +168,15 @@ export function FilterBar({ f, set, meta, clear, onOpenAll }) {
               </>
             )}
           </PillMenu>
+          <PillMenu label={f.bairro.length ? (f.bairro.length === 1 ? f.bairro[0] : `${f.bairro.length} bairros`) : 'Bairro'} active={!!f.bairro.length} width={300}>
+            {(close) => (
+              <>
+                <h4>Bairro</h4>
+                <CheckList options={meta.neighborhoods} value={f.bairro} onChange={(v) => set({ bairro: v })} placeholder="Buscar bairro" />
+                <div className="popover-foot"><button className="link-btn" onClick={() => set({ bairro: [] })}>Limpar</button><button className="btn btn-primary btn-sm" onClick={close}>Aplicar</button></div>
+              </>
+            )}
+          </PillMenu>
           <PillMenu label="Estágio" active={!!f.status.length} width={320}>
             {(close) => (
               <>
@@ -141,6 +201,15 @@ export function FilterBar({ f, set, meta, clear, onOpenAll }) {
                 <h4>Dormitórios</h4>
                 <Chips options={['1', '2', '3']} value={f.dorms} onChange={(v) => set({ dorms: v })} render={(o) => (o === '3' ? '3+' : o)} />
                 <div className="popover-foot"><button className="link-btn" onClick={() => set({ dorms: [] })}>Limpar</button><button className="btn btn-primary btn-sm" onClick={close}>Aplicar</button></div>
+              </>
+            )}
+          </PillMenu>
+          <PillMenu label="Metragem" active={!!(f.amin || f.amax)} width={300}>
+            {(close) => (
+              <>
+                <h4>Metragem</h4>
+                <AreaFields f={f} set={set} />
+                <div className="popover-foot"><button className="link-btn" onClick={() => set({ amin: '', amax: '' })}>Limpar</button><button className="btn btn-primary btn-sm" onClick={close}>Aplicar</button></div>
               </>
             )}
           </PillMenu>

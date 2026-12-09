@@ -2043,3 +2043,8 @@ INSERT INTO audit_log (id,user_id,user_name,action,entity,entity_id,summary,diff
 (126,NULL,'importação Drive (CLI)','import','development',66,'Drive: 43 imagens, 5 documentos/vídeos de "ZS VIZ"',NULL,'2026-12-09 20:29:05');
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- Coordenadas corrigidas (ver corrige-coordenadas.sql)
+UPDATE developments SET lat = -23.6625487, lng = -46.6771255 WHERE slug IN ('mais-interlagos-refugio', 'mais-interlagos-reserva');
+UPDATE developments SET lat = -23.6915761, lng = -46.6787175 WHERE slug IN ('mundo-park-aurora', 'mundo-park-solis');
+UPDATE developments SET lat = -23.6273277, lng = -46.6092730 WHERE slug IN ('raizes-das-merces-marques-de-lages', 'raizes-das-merces-romao-puigari');

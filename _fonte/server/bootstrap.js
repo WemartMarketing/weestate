@@ -25,11 +25,11 @@ function ensureAdmin() {
 async function geocodeMissing() {
   const rows = db.prepare('SELECT id, address, neighborhood, city FROM developments WHERE lat IS NULL AND address IS NOT NULL').all();
   for (const d of rows) {
-    const city = d.city || 'SP';
+    const city = d.city || 'São Paulo, SP';
     const qs = [`${d.address.replace(/\bs\/n\b/i, '')}, ${city}, Brasil`, d.neighborhood ? `${d.neighborhood}, ${city}, Brasil` : null].filter(Boolean);
     for (const q of qs) {
       try {
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'tabelao-imoveis-geocoder/1.0' } });
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&viewbox=-47.25,-23.15,-45.95,-24.05&bounded=1&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'tabelao-imoveis-geocoder/1.0' } });
         const j = r.ok ? await r.json() : [];
         await new Promise((res) => setTimeout(res, 1100));
         if (j[0]) { db.prepare('UPDATE developments SET lat = ?, lng = ? WHERE id = ?').run(Number(j[0].lat), Number(j[0].lon), d.id); break; }

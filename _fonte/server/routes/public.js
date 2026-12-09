@@ -1,3 +1,5 @@
+import { readFilters } from '../../web/src/lib/filters.js';
+import { searchMap, parseBbox } from '../../web/src/lib/mapSearch.js';
 import { Router } from 'express';
 import { db, getSetting } from '../db.js';
 
@@ -56,14 +58,17 @@ export function listDevelopments(q, opts) {
   const rows = db
     .prepare(
       `SELECT d.id, d.slug, d.name, d.developer, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
-        d.min_price, d.area_label, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
+        d.min_price, d.area_label, d.area_min, d.area_max, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
         d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
         COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
-        (SELECT group_concat(code, ',') FROM income_bands b WHERE b.development_id = d.id) AS bands
+        (SELECT group_concat(code, ',') FROM income_bands b WHERE b.development_id = d.id) AS bands,
+        (SELECT group_concat(name, char(10)) FROM (SELECT DISTINCT t.name FROM typologies t WHERE t.development_id = d.id ORDER BY t.name)) AS typologies,
+        NULLIF(MAX(COALESCE((SELECT MAX(t.price_from) FROM typologies t WHERE t.development_id = d.id), 0),
+                   COALESCE((SELECT MAX(u.price) FROM units u WHERE u.development_id = d.id AND u.status = 'disponivel'), 0)), 0) AS max_price
        ${sql} ORDER BY ${order}`
     )
     .all(...args);
-  return rows.map((r) => ({ ...r, bands: r.bands ? r.bands.split(',') : [] }));
+  return rows.map((r) => ({ ...r, bands: r.bands ? r.bands.split(',') : [], typologies: r.typologies ? r.typologies.split('\n') : [] }));
 }
 
 export function getDevelopmentFull(where, val) {
@@ -90,10 +95,21 @@ r.get('/meta', (_req, res) => {
     statuses: distinct('status'),
     outdoor: distinct('outdoor_area'),
     bands: db.prepare('SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 ORDER BY 1').all().map((x) => x.v),
+    developers: distinct('developer'),
+    neighborhoods: distinct('neighborhood'),
+    cities: distinct('city'),
+    typologies: db.prepare('SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 ORDER BY 1').all().map((x) => x.v),
   });
 });
 
 r.get('/developments', (req, res) => res.json(listDevelopments(req.query)));
+
+// Modo mapa (desenvolvimento). Em produção quem responde é o PHP: _app/developments.php → mapSearch().
+r.get('/map', (req, res) => {
+  const f = readFilters(new URLSearchParams(req.query));
+  const all = listDevelopments({ sort: f.sort });
+  res.json(searchMap(all, f, { bbox: parseBbox(req.query.bbox), limit: req.query.limit }));
+});
 
 r.get('/developments/:slug', (req, res) => {
   const d = getDevelopmentFull('slug', req.params.slug);
