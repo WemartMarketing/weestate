@@ -41,6 +41,24 @@ function agentRoute(string $method, string $path): void
             $runId = insert("INSERT INTO sync_runs (source, status, error, finished_at) VALUES ('tabelao', 'erro', ?, datetime('now'))", [mb_substr((string)($b['error'] ?? 'erro'), 0, 2000)]);
             send(['ok' => true, 'id' => $runId]);
 
+        // Banco inteiro vindo do computador (gzip). Só substitui um banco vazio, a menos que force=1.
+        case 'POST /agent/import-db':
+            $f = uploadedFiles('file')[0] ?? null;
+            if (!$f || $f['error'] !== UPLOAD_ERR_OK) fail(400, $f ? uploadErrorMessage((int)$f['error']) : 'Envie o arquivo');
+            $n = (int)one('SELECT COUNT(*) n FROM developments')['n'];
+            if ($n > 0 && ($_POST['force'] ?? '') !== '1') fail(409, "O site já tem $n empreendimentos. Use --forcar para substituir (as edições feitas no painel online serão perdidas).");
+            $raw = gzdecode((string)file_get_contents($f['tmp_name']));
+            if ($raw === false || !str_starts_with($raw, "SQLite format 3\0")) fail(400, 'Arquivo não é um banco SQLite');
+            $tmp = DATA_DIR . '/app.db.novo';
+            file_put_contents($tmp, $raw);
+            $check = new PDO('sqlite:' . $tmp);
+            $devs = (int)$check->query('SELECT COUNT(*) FROM developments')->fetchColumn();
+            $check->exec('DELETE FROM sessions');
+            $check = null;
+            if (is_file(DATA_DIR . '/app.db')) copy(DATA_DIR . '/app.db', DATA_DIR . '/app-antes-' . date('Ymd-His') . '.db');
+            rename($tmp, DATA_DIR . '/app.db');
+            send(['ok' => true, 'developments' => $devs]);
+
         case 'GET /agent/developments':
             send(all('SELECT id, name, book_url, cover_url FROM developments'));
 

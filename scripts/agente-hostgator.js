@@ -7,6 +7,8 @@
 //       node scripts/agente-hostgator.js --so-tabelao    -> só a coleta da fonte
 //       node scripts/agente-hostgator.js --so-drive      -> só o material do Drive
 //       node scripts/agente-hostgator.js --enviar-arquivos -> envia todos os arquivos de data/uploads que faltam no site
+//       node scripts/agente-hostgator.js --enviar-banco  -> envia o banco local (data/app.db) para um site vazio (primeira carga)
+//                                         --enviar-banco --forcar  -> substitui o banco do site (perde edições feitas online)
 //       node scripts/agente-hostgator.js --teste         -> só confere a conexão
 // Configuração: data/hostgator.json  {"url": "https://vitrine.seudominio.com.br", "token": "..."} (gerado por npm run hostgator)
 import fs from 'node:fs';
@@ -17,9 +19,9 @@ import { normalize } from '../server/tabelao/parse.js';
 import { planDrive } from '../server/drive/import.js';
 
 const args = new Set(process.argv.slice(2));
-const cfgFile = path.join(DATA_DIR, 'hostgator.json');
-if (!fs.existsSync(cfgFile)) {
-  console.error(`Configuração ausente: ${cfgFile}. Rode "npm run hostgator -- --url https://seu-site" primeiro.`);
+const cfgFile = [path.join(DATA_DIR, 'hostgator.json'), path.join(path.dirname(DATA_DIR), 'config', 'hostgator.json')].find((f) => fs.existsSync(f));
+if (!cfgFile) {
+  console.error('Configuração ausente: crie data/hostgator.json ou config/hostgator.json com {"url", "token"}.');
   process.exit(2);
 }
 const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
@@ -134,6 +136,26 @@ async function stepGeocode() {
   }
 }
 
+async function stepDatabase() {
+  const { DatabaseSync } = await import('node:sqlite');
+  const zlib = await import('node:zlib');
+  const tmp = path.join(DATA_DIR, `envio-${Date.now()}.db`);
+  const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+  db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+  db.close();
+  const c = new DatabaseSync(tmp);
+  c.exec('PRAGMA journal_mode = DELETE; DELETE FROM sessions;');
+  c.close();
+  const gz = zlib.gzipSync(fs.readFileSync(tmp), { level: 9 });
+  fs.rmSync(tmp);
+  log(`Banco: enviando ${(gz.length / 1024).toFixed(0)} KB…`);
+  const form = new FormData();
+  form.append('file', new Blob([gz]), 'app.db.gz');
+  if (args.has('--forcar')) form.append('force', '1');
+  const r = await call('POST', '/agent/import-db', undefined, { form, tries: 1 });
+  log(`  site agora com ${r.developments} empreendimentos`);
+}
+
 async function stepAllFiles() {
   const names = fs.readdirSync(UPLOAD_DIR).filter((n) => !n.startsWith('.') && fs.statSync(path.join(UPLOAD_DIR, n)).isFile());
   log(`Arquivos: conferindo ${names.length} arquivos de ${UPLOAD_DIR}…`);
@@ -150,7 +172,8 @@ const ping = await call('GET', '/agent/ping').catch((e) => { console.error(`✗ 
 log(`Conectado a ${base} (PHP ${ping.php}, ${ping.developments} empreendimentos, envio máx. ${ping.upload_max})`);
 if (args.has('--teste')) process.exit(0);
 
-const only = ['--so-tabelao', '--so-drive', '--enviar-arquivos'].filter((a) => args.has(a));
+const only = ['--so-tabelao', '--so-drive', '--enviar-arquivos', '--enviar-banco'].filter((a) => args.has(a));
+if (args.has('--enviar-banco')) await step('Banco', stepDatabase);
 if (!only.length || args.has('--so-tabelao')) await step('Tabelão', stepTabelao);
 if (!only.length || args.has('--so-drive')) await step('Drive', stepDrive);
 if (args.has('--enviar-arquivos')) await step('Arquivos', stepAllFiles);

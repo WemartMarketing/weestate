@@ -36,25 +36,28 @@ Unregister-ScheduledTask -TaskName "Vitrine - Sincronizacao diaria" -Confirm:$fa
 ```
 
 ## Publicar na HostGator (hospedagem compartilhada, Plano M)
-A hospedagem compartilhada só roda PHP, sem Node nem navegador. Por isso a versão online é dividida em duas partes:
+Repositório `WemartMarketing/weestate`:
+- **`main`**: só a versão que roda no servidor (site compilado + API PHP + `.htaccess` + `_app/config.php` com as chaves).
+  O cPanel (Git Version Control) clona esse branch na pasta do domínio; cada `git pull` atualiza o site.
+  Banco (`_dados/`) e fotos (`uploads/`) não estão no Git e nunca são sobrescritos por um pull.
+- **`fonte`**: este código-fonte, usado no computador do escritório para gerar novas versões e rodar o agente.
 
-- **Site + painel em PHP** (`hostgator/`): a mesma API `/api` da versão Node, reescrita em PHP com o mesmo banco SQLite.
-  O site React é o mesmo. Requer PHP 8.1+ com `pdo_sqlite`, `zip` e `mbstring`.
-- **Agente no computador do escritório** (`scripts/agente-hostgator.js`): coleta o Tabelão e o Drive e envia ao site.
-  A tarefa diária das 7h (`scripts/sync-diario.cmd`) usa o agente sempre que existir `data/hostgator.json`.
+Chaves e senhas: `config/hostgator.json` (url, administrador, chave do agente, chave de instalação).
+O administrador definido ali é criado/atualizado automaticamente no banco do site.
 
-Gerar o pacote (inclui o banco atual):
+Publicar uma nova versão:
 ```powershell
-npm run hostgator -- --url https://vitrine.seudominio.com.br
+git clone -b main https://github.com/WemartMarketing/weestate.git ..\weestate-deploy   # uma vez
+npm run hostgator -- --repo ..\weestate-deploy
+cd ..\weestate-deploy; git add -A; git commit -m "Nova versão"; git push
 ```
-Saída em `deploy/hostgator/`: `vitrine-hostgator.zip` (enviar e extrair na pasta do domínio pelo Gerenciador de Arquivos do cPanel)
-e `ACESSO-HOSTGATOR.txt` (chave da página `instalar.php` e passo a passo). O site precisa ficar na raiz de um domínio ou subdomínio.
+Depois, no cPanel › Git Version Control › Update from Remote (git pull).
 
-Agente:
+Agente (computador do escritório), primeira carga e rotina:
 ```powershell
-npm run agente -- --teste             # confere a conexão
-npm run agente -- --enviar-arquivos   # envia as fotos de data/uploads que faltam no site (primeira vez)
-npm run agente                        # coleta completa: Tabelão + Drive + mapa
+npm run agente -- --teste             # confere a conexão (url em config/hostgator.json)
+npm run agente -- --enviar-banco      # sobe data/app.db para o site vazio (uma vez; --forcar substitui)
+npm run agente -- --enviar-arquivos   # sobe as fotos de data/uploads que faltam no site
+npm run agente                        # coleta completa: Tabelão + Drive + mapa (a tarefa das 7h faz isso)
 ```
-Na versão hospedada, os botões "Sincronizar agora" do painel dão lugar ao status do agente (último contato e execuções).
-Senhas criadas na versão Node não valem no PHP: defina o administrador em `instalar.php` e redefina as demais em Painel › Usuários.
+Pacote manual (.zip com banco, sem Git): `npm run hostgator` → `deploy/hostgator/`.

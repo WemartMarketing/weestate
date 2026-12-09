@@ -14,6 +14,7 @@ function db(): PDO
     $pdo->exec('PRAGMA foreign_keys = ON');
     $pdo->exec('PRAGMA busy_timeout = 10000');
     migrate($pdo);
+    ensureConfigAdmin($pdo);
     return $pdo;
 }
 
@@ -106,4 +107,21 @@ SQL,
             $pdo->commit();
         } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
     }
+}
+
+/** Cria (ou redefine) o administrador de _app/config.php. Roda uma vez por combinação e-mail/senha e por banco. */
+function ensureConfigAdmin(PDO $pdo): void
+{
+    if (!defined('ADMIN_EMAIL') || !defined('ADMIN_PASSWORD') || strlen(ADMIN_PASSWORD) < 8 || str_starts_with(ADMIN_EMAIL, '__')) return;
+    $mark = hash('sha256', ADMIN_EMAIL . "\0" . ADMIN_PASSWORD);
+    $st = $pdo->prepare("SELECT value FROM settings WHERE key = 'config_admin'");
+    $st->execute();
+    if ($st->fetchColumn() === $mark) return;
+    $hash = password_hash(ADMIN_PASSWORD, PASSWORD_DEFAULT);
+    $u = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+    $u->execute([ADMIN_EMAIL]);
+    $id = $u->fetchColumn();
+    if ($id) $pdo->prepare("UPDATE users SET password_hash = ?, role = 'admin', active = 1 WHERE id = ?")->execute([$hash, $id]);
+    else $pdo->prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")->execute([defined('ADMIN_NAME') ? ADMIN_NAME : 'Administrador', ADMIN_EMAIL, $hash]);
+    $pdo->prepare("INSERT INTO settings (key, value) VALUES ('config_admin', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")->execute([$mark]);
 }
