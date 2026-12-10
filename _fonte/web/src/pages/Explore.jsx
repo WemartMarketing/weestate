@@ -82,7 +82,7 @@ export default function Explore() {
 
       {f.view === 'mapa' ? (
         <Suspense fallback={<div className="map-layout v2"><div className="sk" style={{ gridColumn: '1 / -1', borderRadius: 0 }} /></div>}>
-          <MapExplorer f={f} set={set} source={mapSource} mock={mockOn} onCount={setMapCount} />
+          <MapExplorer f={f} set={set} source={mapSource} mock={mockOn} onCount={setMapCount} tiles={catalog.meta?.map} />
         </Suspense>
       ) : (
         <div className="container">

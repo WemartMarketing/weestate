@@ -99,6 +99,7 @@ r.get('/meta', (_req, res) => {
     neighborhoods: distinct('neighborhood'),
     cities: distinct('city'),
     typologies: db.prepare('SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 ORDER BY 1').all().map((x) => x.v),
+    map: { cartoKey: process.env.CARTO_BASEMAPS_KEY || null, url: process.env.MAP_TILES_URL || null, attribution: process.env.MAP_TILES_ATTRIBUTION || null },
   });
 });
 

@@ -37,6 +37,9 @@ ADMIN_PASSWORD=Wee-${rnd(9)}
 # Chave do agente do escritório e da página instalar.php
 AGENT_TOKEN=${rnd(32)}
 INSTALL_KEY=${rnd(18)}
+
+# Mapa base CARTO Positron: chave em https://carto.com/basemaps/apikey/ (restrinja ao seu domínio)
+CARTO_BASEMAPS_KEY=
 `);
 }
 

@@ -87,21 +87,29 @@ Nada vai para o banco. Para gerar os dados no Node: `generateMockDevelopments()`
    No banco atual, rode: `ALTER TABLE developments ADD INDEX idx_dev_geo (lat, lng);`.
    No PostgreSQL, a mesma consulta funciona trocando `BETWEEN` por `geom && ST_MakeEnvelope(...)` com PostGIS.
 
-## Trocar o mapa base
+## Mapa base (CARTO Positron)
 
-`components/map/ClusterMap.jsx` → constante `TILES`. Hoje é o OpenStreetMap padrão. Para Mapbox:
+O mapa usa o **CARTO Positron** (`light_all`, tiles `@2x` em telas Retina, zoom até 20) com a atribuição
+"© OpenStreetMap © CARTO". A configuração fica no `.env` do servidor e chega ao site por `/api/meta → map`:
 
-```js
-url: 'https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/{z}/{x}/{y}@2x?access_token=SEU_TOKEN',
-attribution: '© Mapbox © OpenStreetMap',
-```
+| Variável | Uso |
+|---|---|
+| `CARTO_BASEMAPS_KEY` | chave de basemaps do CARTO (https://carto.com/basemaps/apikey/). Ela é pública: vai na URL de cada tile. Restrinja-a ao domínio no painel do CARTO. |
+| `MAP_TILES_URL`, `MAP_TILES_ATTRIBUTION` | opcional: outro provedor (substitui o CARTO) |
+
+Sem chave, o CARTO marca os tiles com "API key required". Por isso, até a chave ser configurada, o site usa o
+OpenStreetMap em tons de cinza, com o mesmo visual neutro.
+
+**Licença (README oficial do CARTO, github.com/CartoDB/basemap-styles):** as chaves são gratuitas para uso comercial
+até 1 milhão de requisições de tiles por mês. Acima disso, é preciso o plano *Basemaps Commercial*, contratado no
+painel do CARTO. Os termos que valem estão em https://carto.com/legal/basemap-terms/. Confira-os antes de publicar.
 
 ## Arquivos
 
 | Arquivo | Papel |
 |---|---|
 | `web/src/components/map/MapExplorer.jsx` | layout desktop/celular, busca por área, contador, lista |
-| `web/src/components/map/ClusterMap.jsx`  | Leaflet, supercluster, controles (zoom, ver todos, minha localização) |
+| `web/src/components/map/ClusterMap.jsx`  | Leaflet, mapa base (`mapTiles`), supercluster, pins, controles (zoom, localização, ver todos, tela cheia) |
 | `web/src/components/map/PinCard.jsx`     | card do pin, lista de pins no mesmo endereço, item da lista lateral |
 | `web/src/lib/mapSearch.js`               | contrato e implementação de referência (mock e Node) |
 | `web/src/lib/mapSource.js`               | fonte HTTP e fonte de teste |

@@ -58,6 +58,12 @@ function route(string $method, string $path): void
             'bands' => array_column(all('SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
             'developers' => $distinct('developer'), 'neighborhoods' => $distinct('neighborhood'), 'cities' => $distinct('city'),
             'typologies' => array_column(all('SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
+            // Mapa base (público por natureza: a chave de basemaps vai na URL dos tiles; restrinja-a ao domínio no CARTO).
+            'map' => [
+                'cartoKey' => env('CARTO_BASEMAPS_KEY') ?: null,
+                'url' => env('MAP_TILES_URL') ?: null,
+                'attribution' => env('MAP_TILES_ATTRIBUTION') ?: null,
+            ],
         ]);
     }
     if ($m('GET', '/developments')) send(listDevelopments($_GET));

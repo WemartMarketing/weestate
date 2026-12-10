@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { MapPin, X, BedDouble, Ruler, ChevronRight, Building } from 'lucide-react';
+import { MapPin, X, BedDouble, Ruler, ChevronRight } from 'lucide-react';
 import { Photo, StatusBadge } from '../ui.jsx';
 import { money, moneyShort, dormsText, areaText } from '../../lib/format.js';
 
@@ -17,29 +17,35 @@ export function typologyList(d) {
   return [dormsText(d.dorms_label), areaText(d)].filter(Boolean);
 }
 
-/** Card aberto ao clicar num pin (popup no desktop, cartão inferior no celular). */
+/** Card aberto ao clicar num pin (popup flutuante no desktop, cartão sobre a folha no celular). */
 export function PinCard({ d, onClose, compact = false }) {
   const p = priceRange(d);
+  const area = areaText(d);
+  const dorms = dormsText(d.dorms_label);
   return (
     <article className={`pin-card ${compact ? 'compact' : ''}`}>
       <div className="media">
         <Photo src={d.cover_url} name={d.name} showLabel={false} eager />
         <div className="badges"><StatusBadge status={d.status} /></div>
-        {onClose && <button type="button" className="close" onClick={onClose} aria-label="Fechar"><X size={16} /></button>}
+        {onClose && <button type="button" className="close" onClick={onClose} aria-label="Fechar"><X size={15} /></button>}
       </div>
       <div className="body">
         <h4>{d.name}</h4>
-        {d.developer && <p className="dev"><Building size={12} /> {d.developer}</p>}
         <p className="loc"><MapPin size={13} /> {place(d) || 'Localização não informada'}</p>
-        <div className={`price ${p.na ? 'na' : ''}`}>{p.prefix && <small>{p.prefix} </small>}<strong className="tnum">{p.label}</strong></div>
-        {typologyList(d).length > 0 && (
-          <div className="typos">{typologyList(d).slice(0, 4).map((t) => <span key={t} className="tag">{t}</span>)}</div>
+        {(area || dorms) && (
+          <div className="specs">
+            {area && <span><Ruler size={13} />{area}</span>}
+            {dorms && <span><BedDouble size={13} />{dorms}</span>}
+          </div>
         )}
-        {d.mock ? (
-          <span className="btn btn-sm btn-primary is-disabled" title="Empreendimento fictício (dados de teste)">Ver detalhes</span>
-        ) : (
-          <Link to={`/empreendimentos/${d.slug}`} className="btn btn-sm btn-primary">Ver detalhes <ChevronRight size={15} /></Link>
-        )}
+        <div className="foot">
+          <div className={`price ${p.na ? 'na' : ''}`}>{p.prefix && <small>{p.prefix}</small>}<strong className="tnum">{p.label}</strong></div>
+          {d.mock ? (
+            <span className="btn-detail is-disabled" title="Empreendimento fictício (dados de teste)">Detalhes</span>
+          ) : (
+            <Link to={`/empreendimentos/${d.slug}`} className="btn-detail">Ver detalhes <ChevronRight size={15} /></Link>
+          )}
+        </div>
       </div>
     </article>
   );
