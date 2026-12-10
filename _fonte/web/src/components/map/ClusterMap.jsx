@@ -188,7 +188,21 @@ export default function ClusterMap({
   const [view, setView] = useState(null); // { bbox, zoom }
   const mapRef = useRef(null);
   const initial = useMemo(() => savedView() || { center: SP, zoom: 11 }, []);
-  const t = useMemo(() => mapTiles(tiles), [tiles]);
+  // Se o provedor recusar os tiles (chave inválida, domínio não autorizado, limite), volta ao mapa cinza do OSM.
+  const [tilesFailed, setTilesFailed] = useState(false);
+  const tileStats = useRef({ ok: 0, err: 0 });
+  const t = useMemo(() => mapTiles(tilesFailed ? null : tiles), [tiles, tilesFailed]);
+  const tileEvents = useMemo(() => ({
+    tileload: () => { tileStats.current.ok += 1; },
+    tileerror: () => {
+      const st = tileStats.current;
+      st.err += 1;
+      if (!t.mono && st.err >= 6 && st.ok === 0) {
+        console.warn('Mapa base indisponível; usando o OpenStreetMap em cinza. Confira CARTO_BASEMAPS_KEY e o domínio autorizado.');
+        setTilesFailed(true);
+      }
+    },
+  }), [t.mono]);
 
   const index = useMemo(() => {
     const sc = new Supercluster({ radius: 84, maxZoom: 20, minPoints: 2 });
@@ -234,7 +248,7 @@ export default function ClusterMap({
   return (
     <MapContainer center={initial.center} zoom={initial.zoom} zoomControl={false} scrollWheelZoom maxZoom={t.maxZoom} minZoom={8}
       zoomSnap={0.5} wheelPxPerZoomLevel={90} className={t.mono ? 'tiles-mono' : 'tiles-carto'} style={{ height: '100%', width: '100%' }}>
-      <TileLayer key={t.url} attribution={t.attribution} url={t.url} subdomains={t.subdomains} maxZoom={t.maxZoom} detectRetina={t.mono} />
+      <TileLayer key={t.url} attribution={t.attribution} url={t.url} subdomains={t.subdomains} maxZoom={t.maxZoom} detectRetina={t.mono} eventHandlers={tileEvents} />
       <ViewWatcher onView={handleView} onBackground={() => selected && onSelect(null)} />
       <Fitter fit={fit} padding={padding} />
       <Focuser focus={focus} />
