@@ -173,7 +173,7 @@ export default function MapExplorer({ f, set, source, mock, onCount, tiles }) {
   const onListHover = useCallback((id) => setHover(id == null ? null : { id, from: 'list' }), []);
   const onPinHover = useCallback((id) => setHover(id == null ? null : { id, from: 'pin' }), []);
 
-  useEffect(() => setLimit(PAGE), [data]);
+  useEffect(() => setLimit(PAGE), [data?.items]);
   useEffect(() => { onCount?.(data ? data.total + data.noCoords : null); }, [data, onCount]);
   useEffect(() => { setSelected(null); }, [JSON.stringify({ ...f, view: '' })]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (isMobile && selected) setSnap('peek'); }, [selected, isMobile]);
@@ -187,11 +187,18 @@ export default function MapExplorer({ f, set, source, mock, onCount, tiles }) {
   // Pin selecionado ou com o mouse em cima: rola a lista lateral até o item.
   const pinHoverId = hover?.from === 'pin' ? hover.id : null;
   const selId = selected?.type === 'item' ? selected.item.id : null;
+  // Garante que o item do pin selecionado ou com o mouse em cima esteja carregado na lista.
+  useEffect(() => {
+    const id = selId ?? pinHoverId;
+    if (id == null) return;
+    const i = (data?.items || []).findIndex((d) => d.id === id);
+    if (i >= limit) setLimit(Math.ceil((i + 1) / PAGE) * PAGE);
+  }, [selId, pinHoverId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const id = selId ?? pinHoverId;
     if (id == null || isMobile) return;
     itemRefs.current.get(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [selId, pinHoverId, isMobile]);
+  }, [selId, pinHoverId, isMobile, limit]);
 
   const items = data?.items || [];
   const shownList = useMemo(() => items.slice(0, limit), [items, limit]);

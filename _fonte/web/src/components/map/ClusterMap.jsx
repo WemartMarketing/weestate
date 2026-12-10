@@ -57,13 +57,13 @@ function pinIcon(d, state) {
   );
 }
 
-function clusterIcon(count) {
+function clusterIcon(count, highlight = false) {
   const size = count < 10 ? 36 : count < 50 ? 42 : count < 200 ? 50 : 58;
   const text = count >= 1000 ? `${(count / 1000).toFixed(1).replace('.0', '').replace('.', ',')} mil` : count;
-  return cached(`c|${text}|${size}`, () =>
+  return cached(`c|${text}|${size}|${highlight}`, () =>
     L.divIcon({
       className: 'pin-wrap',
-      html: `<span class="cluster-pin" style="--s:${size}px"><b>${text}</b></span>`,
+      html: `<span class="cluster-pin${highlight ? ' highlight' : ''}" style="--s:${size}px"><b>${text}</b></span>`,
       iconSize: [size, size],
       iconAnchor: [size / 2, size / 2],
     })
@@ -205,7 +205,7 @@ export default function ClusterMap({
   }), [t.mono]);
 
   const index = useMemo(() => {
-    const sc = new Supercluster({ radius: 84, maxZoom: 20, minPoints: 2 });
+    const sc = new Supercluster({ radius: 100, maxZoom: 20, minPoints: 2 }); // ~largura de uma cápsula de preço: evita pins sobrepostos
     sc.load(items.map((d) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [d.lng, d.lat] }, properties: d })));
     return sc;
   }, [items]);
@@ -244,6 +244,14 @@ export default function ClusterMap({
   const selId = selected?.type === 'item' ? selected.item.id : null;
   // Destaque vindo da lista (o hover no próprio pin é tratado por CSS, sem recriar o ícone).
   const listHover = hover?.from === 'list' ? hover.id : null;
+  // Se o empreendimento destacado na lista está dentro de um agrupamento, destaca o agrupamento.
+  const hoverCluster = useMemo(() => {
+    if (listHover == null) return null;
+    for (const c of clusters) {
+      if (c.properties.cluster && index.getLeaves(c.properties.cluster_id, Infinity).some((l) => l.properties.id === listHover)) return c.properties.cluster_id;
+    }
+    return null;
+  }, [listHover, clusters, index]);
 
   return (
     <MapContainer center={initial.center} zoom={initial.zoom} zoomControl={false} scrollWheelZoom maxZoom={t.maxZoom} minZoom={8}
@@ -257,7 +265,8 @@ export default function ClusterMap({
         const [lng, lat] = c.geometry.coordinates;
         if (c.properties.cluster) {
           return (
-            <Marker key={`c${c.properties.cluster_id}`} position={[lat, lng]} icon={clusterIcon(c.properties.point_count)}
+            <Marker key={`c${c.properties.cluster_id}`} position={[lat, lng]} icon={clusterIcon(c.properties.point_count, c.properties.cluster_id === hoverCluster)}
+              zIndexOffset={c.properties.cluster_id === hoverCluster ? 1000 : 0}
               eventHandlers={{ click: () => openCluster(c) }} keyboard title={`${c.properties.point_count} empreendimentos — clique para aproximar`} />
           );
         }

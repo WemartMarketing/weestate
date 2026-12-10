@@ -621,3 +621,4 @@ p { margin: 0; }
   .pin-sheet .group-card { width: auto; }
   .leaflet-control-attribution { margin-bottom: 76px !important; }
 }
+.cluster-pin.highlight { transform: scale(1.12); background: var(--m-emerald-ink); box-shadow: 0 0 0 4px #fff, 0 0 0 8px rgba(8, 127, 105, .35), 0 6px 14px rgba(8, 127, 105, .35); }
