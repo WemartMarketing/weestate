@@ -140,6 +140,9 @@ export function MoreFilters({ f, set, meta, onClose, resultCount, clear }) {
           <div className="fgroup"><h4>Faixa de renda</h4><Chips options={meta.bands} value={f.band} onChange={(v) => set({ band: v })} render={(o) => BAND_INFO[o] || o} /></div>
           <div className="fgroup"><h4>Área externa</h4><Chips options={meta.outdoor} value={f.outdoor} onChange={(v) => set({ outdoor: v })} /></div>
           <div className="fgroup"><h4>Entrega</h4><Single options={deliveryOptions()} value={f.until} onChange={(v) => set({ until: v })} /></div>
+          {meta.stages?.length > 0 && <div className="fgroup"><h4>Estágio de obra</h4><Chips options={meta.stages} value={f.stage} onChange={(v) => set({ stage: v })} /></div>}
+          {meta.programs?.length > 0 && <div className="fgroup"><h4>Programa habitacional</h4><Chips options={meta.programs} value={f.prog} onChange={(v) => set({ prog: v })} /></div>}
+          <div className="fgroup"><h4>Disponibilidade</h4><Single options={[['1', 'Somente com unidades disponíveis']]} value={f.avail} onChange={(v) => set({ avail: v })} /></div>
         </div>
         <footer>
           <button className="btn" onClick={clear}>Limpar</button>

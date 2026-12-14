@@ -5,22 +5,22 @@ import { dateBR } from '../../lib/format.js';
 import { useAuth } from './AdminLayout.jsx';
 
 const ROLE_INFO = {
-  admin: 'Tudo, inclusive usuários e permissões',
-  editor: 'Edita empreendimentos, importa planilhas e sincroniza',
-  leitor: 'Só consulta o painel e o histórico',
+  SUPER_ADMIN: 'Master WeEstate: tudo, inclusive financeiro, assinaturas, integrações e usuários',
+  PLATFORM_OPERATOR: 'Operação WeEstate: catálogo, importações e materiais, sem financeiro nem administração global',
+  PLATFORM_VIEWER: 'Consulta o painel e o histórico',
 };
 
 export default function UsersPage() {
   const { user } = useAuth();
   const [data, setData] = useState({ users: [], roles: [] });
-  const [n, setN] = useState({ name: '', email: '', password: '', role: 'editor' });
+  const [n, setN] = useState({ name: '', email: '', password: '', role: 'PLATFORM_OPERATOR' });
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const load = () => api('/admin/users').then(setData);
   useEffect(() => { load(); }, []);
   const add = async (e) => {
     e.preventDefault(); setErr(''); setMsg('');
-    try { await api('/admin/users', { method: 'POST', body: n }); setN({ name: '', email: '', password: '', role: 'editor' }); setMsg('Usuário criado'); load(); } catch (x) { setErr(x.message); }
+    try { await api('/admin/users', { method: 'POST', body: n }); setN({ name: '', email: '', password: '', role: 'PLATFORM_OPERATOR' }); setMsg('Usuário criado'); load(); } catch (x) { setErr(x.message); }
   };
   const upd = async (u, body) => {
     setErr(''); setMsg('');
@@ -32,7 +32,7 @@ export default function UsersPage() {
   };
   return (
     <>
-      <div className="admin-top"><div><h1>Usuários e permissões</h1><p>Controle quem pode consultar, editar e administrar.</p></div></div>
+      <div className="admin-top"><div><h1>Usuários e permissões</h1><p>Equipe da plataforma WeEstate. Gerentes, corretores e administradores de construtora são geridos no painel Master.</p></div></div>
       {err && <div className="error-box" style={{ marginBottom: 14 }}>{err}</div>}
       {msg && <div className="ok-box" style={{ marginBottom: 14 }}>{msg}</div>}
       <div className="panel">

@@ -5,6 +5,11 @@ import {
   FileText, Link2, Video, Download, ExternalLink, X, ChevronLeft, LayoutTemplate, Clock, Wallet, LayoutDashboard, Map as MapIcon, Megaphone,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { Heart, Scale, Eye, Lock, PlayCircle, View } from 'lucide-react';
+import { useSession } from '../lib/session.jsx';
+import { toggleCompare } from '../lib/compare.js';
+import { useCompareList, MaterialPreview } from './Broker.jsx';
+import { fmtDate, fmtSize } from '../components/kit.jsx';
 import { Photo, StatusBadge, Toast, Skeleton } from '../components/ui.jsx';
 import {
   money, areaText, dormsText, parkingText, deliveryText, dateBR, incomeLimit, REGION_NAMES, UNIT_STATUS, BAND_INFO,
@@ -93,15 +98,19 @@ export default function Development() {
   const [lb, setLb] = useState(null);
   const [toast, setToast] = useState('');
   const [unitFilter, setUnitFilter] = useState('disponivel');
+  const { me } = useSession();
+  const compareList = useCompareList();
+  const [preview, setPreview] = useState(null);
+  const toggleFav = async () => { const on = !d.favorite; setD({ ...d, favorite: on }); try { await api(`/me/favorites/${d.id}`, { method: on ? 'POST' : 'DELETE' }); } catch { setD((x) => ({ ...x, favorite: !on })); } };
 
   useEffect(() => {
     setD(null);
     setErr(null);
     setTab('geral');
     window.scrollTo(0, 0);
-    api(`/developments/${slug}`).then(setD).catch((e) => setErr(e.message));
-  }, [slug]);
-  useEffect(() => { if (d) document.title = `${d.name} · Vitrine`; }, [d]);
+    api(`/developments/${slug}`).then(setD).catch((e) => setErr(e.status === 401 ? 'login' : e.message));
+  }, [slug, me?.id]);
+  useEffect(() => { if (d) document.title = `${d.name} · WeEstate`; }, [d]);
 
   const groups = useMemo(() => {
     const g = { fotos: [], plantas: [], docs: [], videos: [], tabelas: [] };
@@ -115,6 +124,7 @@ export default function Development() {
     return g;
   }, [d]);
 
+  if (err === 'login') return <main className="container"><div className="empty"><Lock size={34} /><h3>Empreendimento exclusivo para equipes autorizadas</h3><p>Entre com sua conta para ver os detalhes.</p><Link className="btn btn-primary" style={{ marginTop: 14 }} to={`/entrar?next=/empreendimentos/${slug}`}>Entrar</Link></div></main>;
   if (err) return <main className="container"><div className="empty"><h3>{err}</h3><Link className="btn" to="/">Voltar à lista</Link></div></main>;
   if (!d) {
     return (
@@ -142,7 +152,7 @@ export default function Development() {
     ['plantas', 'Plantas e tipologias', LayoutTemplate, d.typologies.length + groups.plantas.length || null],
     ['galeria', 'Galeria', Images, photos.length || null],
     ['local', 'Localização', MapIcon],
-    ['materiais', 'Materiais de vendas', FolderOpen, materials.length || null],
+    ['materiais', 'Materiais de vendas', FolderOpen, materials.length + (d.materials?.length || 0) || null],
     ['comercial', 'Informações comerciais', Megaphone],
   ];
 
@@ -173,6 +183,12 @@ export default function Development() {
         {d.book_url && <a className="btn btn-primary" href={d.book_url} target="_blank" rel="noopener noreferrer"><FolderOpen size={17} /> Abrir tabela e book</a>}
         <button className="btn" onClick={() => setTab('valores')}><Wallet size={16} /> Ver disponibilidade</button>
         <button className="btn btn-ghost" onClick={share}><Share2 size={16} /> Compartilhar</button>
+        <div className="row-gap">
+          {me && <button className={`btn btn-sm ${d.favorite ? 'btn-on' : ''}`} onClick={toggleFav} aria-pressed={!!d.favorite}><Heart size={15} fill={d.favorite ? 'currentColor' : 'none'} /> {d.favorite ? 'Favorito' : 'Favoritar'}</button>}
+          <button className={`btn btn-sm ${compareList.includes(d.slug) ? 'btn-on' : ''}`} onClick={() => toggleCompare(d.slug)} aria-pressed={compareList.includes(d.slug)}><Scale size={15} /> {compareList.includes(d.slug) ? 'No comparador' : 'Comparar'}</button>
+          {compareList.length > 1 && <Link className="btn btn-sm btn-ghost" to="/comparar">Ver comparação ({compareList.length})</Link>}
+        </div>
+        {d.can_edit && <Link className="btn btn-sm btn-ghost" to={`/admin/empreendimentos/${d.id}`}>Editar no painel</Link>}
       </div>
     </aside>
   );
@@ -246,11 +262,28 @@ export default function Development() {
                     <tr><th>Área externa</th><td>{d.outdoor_area || 'Não informada'}</td></tr>
                     <tr><th>Entrega prevista</th><td>{deliveryText(d) || 'Não informada'}</td></tr>
                     <tr><th>Unidades disponíveis</th><td>{d.units_available ?? 'Não informado'}</td></tr>
+                    {d.developer && <tr><th>Construtora</th><td>{d.developer_info ? <Link to={`/${d.developer_info.slug}`}>{d.developer}</Link> : d.developer}</td></tr>}
+                    {d.city && <tr><th>Cidade</th><td>{[d.city, d.state].filter(Boolean).join(' / ')}</td></tr>}
+                    {d.price_max && <tr><th>Valor máximo</th><td className="tnum">{money(d.price_max, true)}</td></tr>}
+                    {d.suites_label && <tr><th>Suítes</th><td>{d.suites_label}</td></tr>}
+                    {d.bathrooms_label && <tr><th>Banheiros</th><td>{d.bathrooms_label}</td></tr>}
+                    {d.towers && <tr><th>Torres</th><td>{d.towers}</td></tr>}
+                    {d.total_units && <tr><th>Total de unidades</th><td>{d.total_units}</td></tr>}
+                    {d.construction_stage && <tr><th>Estágio de obra</th><td>{d.construction_stage}</td></tr>}
+                    {d.housing_program && <tr><th>Programa habitacional</th><td>{d.housing_program}</td></tr>}
                   </tbody>
                 </table>
               </section>
               {d.description && (
                 <section className="section"><h2 className="section-title">Descrição</h2><p className="prose">{d.description}</p></section>
+              )}
+              {d.differentials && <section className="section"><h2 className="section-title">Diferenciais</h2><p className="prose">{d.differentials}</p></section>}
+              {d.leisure && <section className="section"><h2 className="section-title">Áreas de lazer</h2><p className="prose">{d.leisure}</p></section>}
+              {(d.video_url || d.tour_url) && (
+                <section className="section row-gap">
+                  {d.video_url && <a className="btn" href={d.video_url} target="_blank" rel="noopener noreferrer"><PlayCircle size={16} /> Vídeo</a>}
+                  {d.tour_url && <a className="btn" href={d.tour_url} target="_blank" rel="noopener noreferrer"><View size={16} /> Tour virtual</a>}
+                </section>
               )}
               {d.income_bands.length > 0 && (
                 <section className="section">
@@ -389,6 +422,18 @@ export default function Development() {
           {tab === 'materiais' && (
             <section className="section">
               <h2 className="section-title">Materiais de vendas</h2>
+              {d.materials?.length > 0 && (
+                <div className="mat-official">
+                  <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--muted)', marginBottom: 10 }}>Materiais oficiais da construtora</h3>
+                  <ul className="mat-list">{d.materials.map((m) => (
+                    <li key={m.id}><FileText size={18} /><div className="mat-info"><b>{m.title}</b><span className="muted small">{fmtDate(m.published_at || m.updated_at)}{m.size ? ` · ${fmtSize(m.size)}` : ''}{m.version > 1 ? ` · v${m.version}` : ''}</span></div>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setPreview(m)} aria-label={`Visualizar ${m.title}`}><Eye size={15} /></button>
+                      <a className="btn btn-sm" href={`/api/materials/${m.id}/download`}><Download size={14} /> Baixar</a></li>
+                  ))}</ul>
+                </div>
+              )}
+              {!me && <p className="muted small" style={{ margin: '8px 0 16px' }}><Lock size={13} /> <Link to={`/entrar?next=/empreendimentos/${d.slug}`}>Entre</Link> para ver os materiais oficiais autorizados para sua equipe.</p>}
+              {preview && <MaterialPreview m={preview} onClose={() => setPreview(null)} />}
               {materials.length ? (
                 <div style={{ display: 'grid', gap: 28 }}>
                   {[
@@ -403,7 +448,7 @@ export default function Development() {
                     </div>
                   ))}
                 </div>
-              ) : <Empty>Nenhum material disponível na fonte para este empreendimento.</Empty>}
+              ) : !d.materials?.length && <Empty>Nenhum material disponível na fonte para este empreendimento.</Empty>}
             </section>
           )}
 

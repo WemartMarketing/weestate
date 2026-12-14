@@ -26,13 +26,19 @@ if (!$fatal) {
     }
     $checks[] = ['Conexão com o banco ' . env('DB_NAME') . ' (usuário ' . env('DB_USER') . ')', $dbError === null, (string)$dbError];
     $authorized = INSTALL_KEY !== '' && hash_equals(INSTALL_KEY, (string)($_GET['chave'] ?? $_POST['chave'] ?? ''));
-    if ($authorized && !$dbError && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $migMsg = '';
+    if ($authorized && !$dbError && ($_POST['acao'] ?? '') === 'rollback' && ($_POST['confirmar'] ?? '') === 'DESFAZER') {
+        try { $migMsg = 'Desfeita: ' . implode(', ', rollbackMigrations(db(), 1)) . '. Volte o código para a versão anterior (git) para que ela não seja reaplicada.'; }
+        catch (Throwable $e) { $migMsg = 'Erro: ' . $e->getMessage(); }
+    } elseif ($authorized && !$dbError && ($_POST['acao'] ?? '') === 'backup') {
+        try { $migMsg = 'Backup salvo: ' . basename(backupDatabase(db(), 'manual')); } catch (Throwable $e) { $migMsg = 'Erro: ' . $e->getMessage(); }
+    } elseif ($authorized && !$dbError && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $name = trim((string)($_POST['name'] ?? '')); $email = trim((string)($_POST['email'] ?? '')); $pw = (string)($_POST['password'] ?? '');
         if (!$name || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($pw) < 8) $msg = 'Preencha nome, e-mail válido e senha com 8+ caracteres.';
         else {
             $u = one('SELECT id FROM users WHERE email = ?', [$email]);
-            if ($u) q("UPDATE users SET name = ?, password_hash = ?, role = 'admin', active = 1 WHERE id = ?", [$name, hashPassword($pw), $u['id']]);
-            else insert("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')", [$name, $email, hashPassword($pw)]);
+            if ($u) q("UPDATE users SET name = ?, password_hash = ?, role = 'admin', platform_role = 'SUPER_ADMIN', active = 1 WHERE id = ?", [$name, hashPassword($pw), $u['id']]);
+            else insert("INSERT INTO users (name, email, password_hash, role, platform_role) VALUES (?, ?, ?, 'admin', 'SUPER_ADMIN')", [$name, $email, hashPassword($pw)]);
             audit(null, 'update', 'user', null, "Administrador $email definido pela página de instalação", null);
             $ok = true;
         }
@@ -57,4 +63,13 @@ input{display:block;width:100%;padding:9px 11px;margin:4px 0 12px;border:1px sol
 <label>Senha (mín. 8 caracteres)<input name="password" type="password" minlength="8" required></label>
 <button>Criar / redefinir administrador</button></form>
 <?php endif; endif; ?>
+<?php if ($authorized && !$dbError): ?>
+<h2 style="font-size:18px;margin-top:32px">Banco de dados (migrations)</h2>
+<?php if ($migMsg): ?><div class="box"><?= $e($migMsg) ?></div><?php endif; ?>
+<ul><?php foreach (all('SELECT version, applied_at, backup_file FROM schema_migrations ORDER BY version') as $r): ?><li class="ok">✓ <?= $e($r['version']) ?> — <?= $e($r['applied_at']) ?> (backup <?= $e($r['backup_file']) ?>)</li><?php endforeach; ?></ul>
+<p>Backups ficam em <code>_backups/</code> (bloqueada para a web; baixe pelo Gerenciador de Arquivos do cPanel e restaure no phpMyAdmin se precisar).</p>
+<form method="post" style="display:inline"><input type="hidden" name="chave" value="<?= $e($_GET['chave'] ?? $_POST['chave'] ?? '') ?>"><input type="hidden" name="acao" value="backup"><button>Fazer backup agora</button></form>
+<form method="post" style="margin-top:16px"><input type="hidden" name="chave" value="<?= $e($_GET['chave'] ?? $_POST['chave'] ?? '') ?>"><input type="hidden" name="acao" value="rollback">
+<label>Desfazer a última migration — digite DESFAZER para confirmar<input name="confirmar" autocomplete="off"></label><button style="background:#b42318">Desfazer última migration</button></form>
+<?php endif; ?>
 </body></html>

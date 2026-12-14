@@ -78,11 +78,14 @@ function diffObjects(?array $before, array $after, array $fields): array
     return $d;
 }
 
-function audit(?array $user, string $action, string $entity, $entityId, ?string $summary, $diff): void
+function audit(?array $user, string $action, string $entity, $entityId, ?string $summary, $diff, ?int $developerId = null, ?int $organizationId = null): void
 {
-    q('INSERT INTO audit_log (user_id, user_name, action, entity, entity_id, summary, diff) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-        $user['id'] ?? null, $user['name'] ?? 'sistema', $action, $entity, $entityId === null ? null : (int)$entityId, $summary,
-        $diff ? json_encode($diff, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+    $cur = function_exists('currentUser') ? currentUser() : null;
+    $imp = ($cur && $user && ($user['id'] ?? null) === $cur['id']) ? $cur['impersonator_id'] : null;
+    q('INSERT INTO audit_log (user_id, user_name, action, entity, entity_id, summary, diff, developer_id, organization_id, ip, impersonator_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        $user['id'] ?? null, ($user['name'] ?? 'sistema') . ($imp ? ' (modo suporte)' : ''), $action, $entity, $entityId === null ? null : (int)$entityId, $summary,
+        $diff ? json_encode($diff, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null, $developerId, $organizationId,
+        php_sapi_name() === 'cli' ? 'cli' : substr($_SERVER['REMOTE_ADDR'] ?? '', 0, 64), $imp,
     ]);
 }
 

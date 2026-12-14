@@ -40,6 +40,13 @@ INSTALL_KEY=${rnd(18)}
 
 # Mapa base CARTO Positron: chave em https://carto.com/basemaps/apikey/ (restrinja ao seu domínio)
 CARTO_BASEMAPS_KEY=
+
+# Criptografia de segredos (integrações, links de convite). Não troque depois de em uso.
+APP_KEY=${crypto.randomBytes(32).toString('base64')}
+# Tarefa agendada: /api/cron?key=CRON_KEY ou php _app/cli.php cron
+CRON_KEY=${rnd(24)}
+# Opcional: pasta privada dos materiais (padrão _privado/materiais)
+# MATERIALS_DIR=
 `);
 }
 

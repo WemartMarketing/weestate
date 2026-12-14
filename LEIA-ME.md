@@ -19,3 +19,7 @@ A raiz deste repositório **é o site** (HTML + PHP + MySQL), pronto para a Host
 3. **Selecionar versão do PHP**: 8.2 ou 8.3, com `pdo_mysql`, `mbstring` e `zip`.
 4. Arquivos no lugar (`git pull` na pasta do domínio, ou **Deploy HEAD Commit**, que copia para `public_html` via `.cpanel.yml`).
 5. Abra `https://SEU-DOMINIO/instalar.php` para conferir tudo, depois `/admin` com `ADMIN_EMAIL` / `ADMIN_PASSWORD` do `.env`.
+
+## Plataforma SaaS (construtoras, organizações, gerentes e corretores)
+Painéis em `/master` (WeEstate) e `/gestor` (gerentes); ambientes das construtoras em `/planoeplano` e `/vivaz`; cadastro de corretores por link de convite.
+As mudanças no banco são aplicadas sozinhas no primeiro acesso, com backup automático em `_backups/`. Detalhes, rollback, cron e integração SharePoint: `_fonte/docs/SAAS.md`.

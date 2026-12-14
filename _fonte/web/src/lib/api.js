@@ -6,7 +6,7 @@ export class ApiError extends Error {
 }
 
 export async function api(path, { method = 'GET', body, form } = {}) {
-  const opts = { method, credentials: 'same-origin', headers: {} };
+  const opts = { method, credentials: 'same-origin', headers: { 'X-Requested-With': 'weestate' } };
   if (form) opts.body = form;
   else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';

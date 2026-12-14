@@ -19,6 +19,19 @@ function storeUpload(array $f): string
     return $name;
 }
 
+function legacyRole(?string $platformRole): string
+{
+    return ['SUPER_ADMIN' => 'admin', 'PLATFORM_OPERATOR' => 'editor'][$platformRole ?? ''] ?? 'leitor';
+}
+
+/** O empreendimento precisa pertencer a uma construtora que o usuário administra. */
+function requireDevelopmentWrite(int $developmentId): void
+{
+    $d = one('SELECT developer_id FROM developments WHERE id = ?', [$developmentId]);
+    if (!$d) fail(404, 'Não encontrado');
+    if (!canWriteDeveloper($d['developer_id'] === null ? null : (int)$d['developer_id'])) fail(404, 'Não encontrado');
+}
+
 function route(string $method, string $path): void
 {
     $id = null;
@@ -33,31 +46,38 @@ function route(string $method, string $path): void
     if ($m('POST', '/auth/login')) {
         loginRateLimit();
         $b = body();
-        $u = one('SELECT * FROM users WHERE email = ?', [(string)($b['email'] ?? '')]);
-        if (!$u || !$u['active'] || !verifyPassword((string)($b['password'] ?? ''), $u['password_hash'])) fail(401, 'E-mail ou senha inválidos');
+        $u = one('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', [mb_strtolower(trim((string)($b['email'] ?? '')))]);
+        if (!$u || !verifyPassword((string)($b['password'] ?? ''), $u['password_hash'])) fail(401, 'E-mail ou senha inválidos');
+        if (!$u['active']) fail(403, 'Acesso desativado. Fale com o administrador.');
         createSession((int)$u['id']);
-        audit(['id' => $u['id'], 'name' => $u['name']], 'login', 'user', $u['id'], 'Entrou no painel', null);
-        send(['id' => $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'permissions' => ROLES[$u['role']] ?? []]);
+        q('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [$u['id']]);
+        audit(['id' => $u['id'], 'name' => $u['name']], 'login', 'user', $u['id'], 'Entrou na plataforma', null);
+        logAccess('login', 'user', (int)$u['id']);
+        send(mePayload());
     }
     if ($m('POST', '/auth/logout')) { destroySession(); send(['ok' => true]); }
     if ($m('GET', '/auth/me')) {
-        $u = currentUser();
-        if (!$u) fail(401, 'Não autenticado');
-        send($u + ['permissions' => ROLES[$u['role']] ?? []]);
+        requireAuth();
+        send(mePayload());
     }
 
     // ---------- Público ----------
     if ($m('GET', '/meta')) {
-        $c = one('SELECT COUNT(*) n, MIN(min_price) pmin, MAX(min_price) pmax FROM developments WHERE published = 1');
-        $last = one('SELECT MAX(source_updated_at) v FROM developments WHERE published = 1')['v'];
-        $distinct = fn($col) => array_column(all("SELECT DISTINCT $col v FROM developments WHERE published = 1 AND $col IS NOT NULL AND $col <> '' ORDER BY 1"), 'v');
+        [$sc, $sa] = catalogScope('d');
+        $base = "FROM developments d WHERE d.published = 1 AND $sc";
+        $c = one("SELECT COUNT(*) n, MIN(min_price) pmin, MAX(min_price) pmax $base", $sa);
+        $last = one("SELECT MAX(source_updated_at) v $base", $sa)['v'];
+        $distinct = fn($col) => array_column(all("SELECT DISTINCT d.$col v $base AND d.$col IS NOT NULL AND d.$col <> '' ORDER BY 1", $sa), 'v');
+        $vis = visibleDeveloperIds();
+        $devRows = all("SELECT id, slug, name, logo_url, color_primary, public_catalog FROM developers WHERE status = 'active'" . ($vis === null ? '' : ($vis ? ' AND id IN (' . implode(',', array_map('intval', $vis)) . ')' : ' AND 0')) . ' ORDER BY name');
         send([
             'total' => $c['n'], 'priceMin' => $c['pmin'], 'priceMax' => $c['pmax'],
             'lastCommercialUpdate' => getSetting('last_commercial_update'), 'lastSourceUpdate' => $last,
             'regions' => $distinct('region'), 'statuses' => $distinct('status'), 'outdoor' => $distinct('outdoor_area'),
-            'bands' => array_column(all('SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
-            'developers' => $distinct('developer'), 'neighborhoods' => $distinct('neighborhood'), 'cities' => $distinct('city'),
-            'typologies' => array_column(all('SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 ORDER BY 1'), 'v'),
+            'bands' => array_column(all("SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 AND $sc ORDER BY 1", $sa), 'v'),
+            'developers' => array_values(array_unique(array_merge($distinct('developer'), array_column($devRows, 'name')))),
+            'tenants' => $devRows, 'stages' => $distinct('construction_stage'), 'programs' => $distinct('housing_program'), 'neighborhoods' => $distinct('neighborhood'), 'cities' => $distinct('city'),
+            'typologies' => array_column(all("SELECT DISTINCT t.name v FROM typologies t JOIN developments d ON d.id = t.development_id WHERE d.published = 1 AND $sc ORDER BY 1", $sa), 'v'),
             // Mapa base (público por natureza: a chave de basemaps vai na URL dos tiles; restrinja-a ao domínio no CARTO).
             'map' => [
                 'cartoKey' => env('CARTO_BASEMAPS_KEY') ?: null,
@@ -70,11 +90,23 @@ function route(string $method, string $path): void
     if ($m('GET', '/map')) send(mapSearch($_GET));
     if ($m('GET', '/developments/([^/]+)')) {
         $d = getDevelopmentFull('slug', urldecode($id));
-        if (!$d || (!$d['published'] && !currentUser())) fail(404, 'Empreendimento não encontrado');
+        if (!$d) fail(404, 'Empreendimento não encontrado');
+        $devId = $d['developer_id'] ? (int)$d['developer_id'] : null;
+        $staffView = currentUser() && canWriteDeveloper($devId);
+        if (!$d['published'] && !$staffView) fail(404, 'Empreendimento não encontrado');
+        if (!$staffView && !canReadDeveloper($devId)) {
+            if (!currentUser()) fail(401, 'Entre com sua conta para ver este empreendimento');
+            fail(404, 'Empreendimento não encontrado');
+        }
+        $d['can_edit'] = $staffView;
+        $d['favorite'] = currentUser() ? (bool)one('SELECT 1 FROM favorites WHERE user_id = ? AND development_id = ?', [currentUser()['id'], $d['id']]) : false;
+        $d['materials'] = currentUser() ? publicMaterialsFor((int)$d['id']) : [];
+        logAccess('view_development', 'development', (int)$d['id'], $devId);
         send($d);
     }
 
     if (str_starts_with($path, '/agent/')) { agentRoute($method, $path); return; }
+    saasRoute($method, $path);
     if (!str_starts_with($path, '/admin/')) return;
 
     // ---------- Empreendimentos ----------
@@ -82,12 +114,16 @@ function route(string $method, string $path): void
     if ($m('GET', '/admin/developments/(\d+)')) {
         requirePerm('read');
         $d = getDevelopmentFull('id', (int)$id);
-        $d ? send($d) : fail(404, 'Não encontrado');
+        if (!$d || !canWriteDeveloper($d['developer_id'] ? (int)$d['developer_id'] : null)) fail(404, 'Não encontrado');
+        send($d);
     }
     if ($m('POST', '/admin/developments')) {
         $user = requirePerm('write');
         $b = body();
         if (empty($b['name'])) fail(400, 'Nome é obrigatório');
+        $own = adminDeveloperIds();
+        if (empty($b['developer_id'])) $b['developer_id'] = $own === null ? defaultDeveloperId() : ($own[0] ?? null);
+        requireDeveloperWrite((int)$b['developer_id']);
         $newId = createDevelopment(pick($b, DEV_FIELDS) + ['income_bands' => $b['income_bands'] ?? null], $user);
         send(getDevelopmentFull('id', $newId), 201);
     }
@@ -95,6 +131,8 @@ function route(string $method, string $path): void
         $user = requirePerm('write');
         $b = body();
         $data = pick($b, DEV_FIELDS);
+        requireDevelopmentWrite((int)$id);
+        if (array_key_exists('developer_id', $data)) { if (!$data['developer_id']) unset($data['developer_id']); else requireDeveloperWrite((int)$data['developer_id']); }
         if (array_key_exists('income_bands', $b) && $b['income_bands'] !== null) $data['income_bands'] = $b['income_bands'];
         $diff = updateDevelopment((int)$id, $data, $user);
         if ($diff === null) fail(404, 'Não encontrado');
@@ -102,6 +140,7 @@ function route(string $method, string $path): void
     }
     if ($m('DELETE', '/admin/developments/(\d+)')) {
         $user = requirePerm('write');
+        requireDevelopmentWrite((int)$id);
         $d = one('SELECT id, name FROM developments WHERE id = ?', [(int)$id]);
         if (!$d) fail(404, 'Não encontrado');
         q('DELETE FROM developments WHERE id = ?', [$d['id']]);
@@ -112,6 +151,7 @@ function route(string $method, string $path): void
     // ---------- Tipologias ----------
     if ($m('POST', '/admin/developments/(\d+)/typologies')) {
         $user = requirePerm('write');
+        requireDevelopmentWrite((int)$id);
         $t = pick(body(), TYPO);
         if (empty($t['name'])) fail(400, 'Nome da tipologia é obrigatório');
         $cols = array_keys($t);
@@ -123,6 +163,7 @@ function route(string $method, string $path): void
         $user = requirePerm('write');
         $before = one('SELECT * FROM typologies WHERE id = ?', [(int)$id]);
         if (!$before) fail(404, 'Não encontrado');
+        requireDevelopmentWrite((int)$before['development_id']);
         $t = pick(body(), TYPO);
         if ($t) q('UPDATE typologies SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($t))) . ' WHERE id = ?', array_merge(array_values($t), [$before['id']]));
         audit($user, 'update', 'typology', $before['id'], "Tipologia {$before['name']}", diffObjects($before, $t, array_keys($t)));
@@ -131,6 +172,7 @@ function route(string $method, string $path): void
     if ($m('DELETE', '/admin/typologies/(\d+)')) {
         $user = requirePerm('write');
         $t = one('SELECT * FROM typologies WHERE id = ?', [(int)$id]);
+        if ($t) requireDevelopmentWrite((int)$t['development_id']);
         if ($t) { q('DELETE FROM typologies WHERE id = ?', [$t['id']]); audit($user, 'delete', 'typology', $t['id'], "Tipologia {$t['name']}", null); }
         send(['ok' => true]);
     }
@@ -138,6 +180,7 @@ function route(string $method, string $path): void
     // ---------- Unidades ----------
     if ($m('POST', '/admin/developments/(\d+)/units/bulk')) {
         $user = requirePerm('write');
+        requireDevelopmentWrite((int)$id);
         $b = body();
         $ids = array_map('intval', $b['ids'] ?? []);
         if (!$ids) fail(400, 'Selecione unidades');
@@ -150,6 +193,7 @@ function route(string $method, string $path): void
     }
     if ($m('POST', '/admin/developments/(\d+)/units')) {
         $user = requirePerm('write');
+        requireDevelopmentWrite((int)$id);
         $u = pick(body(), UNIT);
         if (empty($u['number'])) fail(400, 'Número da unidade é obrigatório');
         $u['tower'] ??= '';
@@ -166,6 +210,7 @@ function route(string $method, string $path): void
         $user = requirePerm('write');
         $before = one('SELECT * FROM units WHERE id = ?', [(int)$id]);
         if (!$before) fail(404, 'Não encontrado');
+        requireDevelopmentWrite((int)$before['development_id']);
         $u = pick(body(), UNIT);
         if ($u) q('UPDATE units SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ", updated_at = UTC_TIMESTAMP() WHERE id = ?", array_merge(array_values($u), [$before['id']]));
         audit($user, 'update', 'unit', $before['id'], "Unidade {$before['tower']} {$before['number']}", diffObjects($before, $u, array_keys($u)));
@@ -174,6 +219,7 @@ function route(string $method, string $path): void
     if ($m('DELETE', '/admin/units/(\d+)')) {
         $user = requirePerm('write');
         $u = one('SELECT * FROM units WHERE id = ?', [(int)$id]);
+        if ($u) requireDevelopmentWrite((int)$u['development_id']);
         if ($u) { q('DELETE FROM units WHERE id = ?', [$u['id']]); audit($user, 'delete', 'unit', $u['id'], "Unidade {$u['tower']} {$u['number']}", null); }
         send(['ok' => true]);
     }
@@ -182,6 +228,7 @@ function route(string $method, string $path): void
     if ($m('POST', '/admin/developments/(\d+)/media')) {
         $user = requirePerm('write');
         $devId = (int)$id;
+        requireDevelopmentWrite($devId);
         $kind = $_POST['kind'] ?? 'foto';
         $title = $_POST['title'] ?? '';
         $files = array_merge(uploadedFiles('files'), uploadedFiles('files[]'));
@@ -200,6 +247,9 @@ function route(string $method, string $path): void
     }
     if ($m('PUT', '/admin/media/(\d+)')) {
         requirePerm('write');
+        $x = one('SELECT development_id FROM media WHERE id = ?', [(int)$id]);
+        if (!$x) fail(404, 'Não encontrado');
+        requireDevelopmentWrite((int)$x['development_id']);
         $mm = pick(body(), ['kind', 'title', 'sort']);
         if ($mm) q('UPDATE media SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($mm))) . ' WHERE id = ?', array_merge(array_values($mm), [(int)$id]));
         send(['ok' => true]);
@@ -207,14 +257,15 @@ function route(string $method, string $path): void
     if ($m('DELETE', '/admin/media/(\d+)')) {
         $user = requirePerm('write');
         $x = one('SELECT * FROM media WHERE id = ?', [(int)$id]);
+        if ($x) requireDevelopmentWrite((int)$x['development_id']);
         if ($x) { q('DELETE FROM media WHERE id = ?', [$x['id']]); audit($user, 'delete', 'media', $x['development_id'], "Removeu {$x['title']}", null); }
         send(['ok' => true]);
     }
 
     // ---------- Importação / exportação ----------
     $xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    if ($m('GET', '/admin/import/template.xlsx')) { requirePerm('read'); sendFile(buildTemplate(), 'modelo-importacao.xlsx', $xlsxType); }
-    if ($m('GET', '/admin/export.xlsx')) { requirePerm('read'); sendFile(exportWorkbook(), 'empreendimentos-' . date('Y-m-d') . '.xlsx', $xlsxType); }
+    if ($m('GET', '/admin/import/template.xlsx')) { requirePerm('import'); sendFile(buildTemplate(), 'modelo-importacao.xlsx', $xlsxType); }
+    if ($m('GET', '/admin/export.xlsx')) { requirePerm('read'); if (!isPlatformAny()) fail(403, 'Exportação completa restrita à equipe WeEstate'); sendFile(exportWorkbook(), 'empreendimentos-' . date('Y-m-d') . '.xlsx', $xlsxType); }
     if ($m('POST', '/admin/import')) {
         $user = requirePerm('import');
         $f = uploadedFiles('file')[0] ?? null;
@@ -253,18 +304,19 @@ function route(string $method, string $path): void
     // ---------- Usuários ----------
     if ($m('GET', '/admin/users')) {
         requirePerm('users');
-        $users = all('SELECT id, name, email, role, active, created_at, password_hash FROM users ORDER BY name');
+        $users = all('SELECT id, name, email, platform_role AS role, active, created_at, password_hash FROM users WHERE platform_role IS NOT NULL AND deleted_at IS NULL ORDER BY name');
         foreach ($users as &$u) { $u['needs_password'] = str_starts_with($u['password_hash'], 'scrypt$'); unset($u['password_hash']); }
-        send(['roles' => array_keys(ROLES), 'users' => $users]);
+        send(['roles' => PLATFORM_ROLES, 'labels' => ROLE_LABELS, 'users' => $users]);
     }
     if ($m('POST', '/admin/users')) {
         $user = requirePerm('users');
         $b = body();
-        $name = $b['name'] ?? ''; $email = $b['email'] ?? ''; $pw = (string)($b['password'] ?? ''); $role = $b['role'] ?? 'editor';
-        if (!$name || !$email || strlen($pw) < 8) fail(400, 'Nome, e-mail e senha (mín. 8 caracteres) são obrigatórios');
-        if (!isset(ROLES[$role])) fail(400, 'Papel inválido');
+        $name = trim((string)($b['name'] ?? '')); $email = mb_strtolower(trim((string)($b['email'] ?? ''))); $pw = (string)($b['password'] ?? ''); $role = $b['role'] ?? 'PLATFORM_OPERATOR';
+        if (!$name || !filter_var($email, FILTER_VALIDATE_EMAIL)) fail(400, 'Nome e e-mail válidos são obrigatórios');
+        validatePassword($pw);
+        if (!in_array($role, PLATFORM_ROLES, true)) fail(400, 'Papel inválido');
         try {
-            $x = insert('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)', [$name, $email, hashPassword($pw), $role]);
+            $x = insert('INSERT INTO users (name, email, password_hash, role, platform_role) VALUES (?, ?, ?, ?, ?)', [$name, $email, hashPassword($pw), legacyRole($role), $role]);
         } catch (PDOException $e) {
             fail(409, 'E-mail já cadastrado');
         }
@@ -275,15 +327,16 @@ function route(string $method, string $path): void
         $user = requirePerm('users');
         $uid = (int)$id;
         $b = body();
-        $before = one('SELECT id, name, email, role, active FROM users WHERE id = ?', [$uid]);
+        $before = one('SELECT id, name, email, platform_role AS role, active FROM users WHERE id = ?', [$uid]);
         if (!$before) fail(404, 'Não encontrado');
         $u = pick($b, ['name', 'role', 'active']);
-        if (!empty($u['role']) && !isset(ROLES[$u['role']])) fail(400, 'Papel inválido');
-        if ($uid === $user['id'] && ((!empty($u['role']) && $u['role'] !== 'admin') || (array_key_exists('active', $u) && !$u['active']))) fail(400, 'Você não pode remover seu próprio acesso de administrador');
+        if (array_key_exists('role', $u) && $u['role'] !== null && !in_array($u['role'], PLATFORM_ROLES, true)) fail(400, 'Papel inválido');
+        if ($uid === $user['id'] && ((array_key_exists('role', $u) && $u['role'] !== 'SUPER_ADMIN') || (array_key_exists('active', $u) && !$u['active']))) fail(400, 'Você não pode remover seu próprio acesso de administrador');
         if (array_key_exists('active', $u)) $u['active'] = $u['active'] ? 1 : 0;
+        if (array_key_exists('role', $u)) { $u['platform_role'] = $u['role']; $u['role'] = legacyRole($u['role']); }
         if ($u) q('UPDATE users SET ' . implode(',', array_map(fn($c) => "$c = ?", array_keys($u))) . ' WHERE id = ?', array_merge(array_values($u), [$uid]));
         if (!empty($b['password'])) {
-            if (strlen((string)$b['password']) < 8) fail(400, 'Senha muito curta');
+            validatePassword((string)$b['password']);
             q('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword((string)$b['password']), $uid]);
             q('DELETE FROM sessions WHERE user_id = ?', [$uid]);
         }
@@ -296,6 +349,8 @@ function route(string $method, string $path): void
     if ($m('GET', '/admin/audit')) {
         requirePerm('read');
         $where = []; $args = [];
+        $own = adminDeveloperIds();
+        if ($own !== null) { $where[] = $own ? 'developer_id IN (' . implode(',', array_map('intval', $own)) . ')' : '0'; }
         if (!empty($_GET['entity'])) { $where[] = 'entity = ?'; $args[] = $_GET['entity']; }
         if (!empty($_GET['entityId'])) { $where[] = 'entity_id = ?'; $args[] = (int)$_GET['entityId']; }
         if (!empty($_GET['action'])) { $where[] = 'action = ?'; $args[] = $_GET['action']; }

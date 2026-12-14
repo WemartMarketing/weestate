@@ -22,7 +22,7 @@ export default function Login({ onLogin }) {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand"><span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span><span>Vitrine<small>Painel administrativo</small></span></div>
+        <div className="brand"><span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span><span>WeEstate<small>Painel administrativo</small></span></div>
         <div><h1 style={{ fontSize: 20 }}>Entrar</h1><p className="muted" style={{ fontSize: 14, marginTop: 4 }}>Acesso restrito à equipe.</p></div>
         {err && <div className="error-box">{err}</div>}
         <label className="field"><span>E-mail</span><input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>

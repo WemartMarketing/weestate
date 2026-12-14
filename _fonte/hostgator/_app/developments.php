@@ -8,7 +8,11 @@ const DEV_FIELDS = [
     'parking_label', 'parking_min', 'parking_max', 'outdoor_area', 'delivery_label', 'delivery_date',
     'units_available', 'book_url', 'cover_url', 'description', 'commercial_conditions', 'promotion',
     'source_updated_at', 'published',
+    // Multi-tenant / catálogo completo
+    'developer_id', 'state', 'price_max', 'suites_label', 'bathrooms_label', 'towers', 'total_units', 'construction_stage',
+    'housing_program', 'differentials', 'leisure', 'video_url', 'tour_url', 'featured',
 ];
+const CONSTRUCTION_STAGES = ['Lançamento', 'Fundação', 'Estrutura', 'Acabamento', 'Pronto para morar'];
 // Campos vindos da fonte; editoriais (descrição, condições, capa, coordenadas) nunca são apagados pela sync.
 const SYNC_FIELDS = [
     'name', 'status', 'region', 'address', 'neighborhood', 'city', 'min_price', 'area_label', 'area_min',
@@ -38,6 +42,10 @@ function devFilters(array $q, bool $includeUnpublished = false): array
 {
     $where = []; $args = [];
     if (!$includeUnpublished) $where[] = 'd.published = 1';
+    // Isolamento por construtora: só catálogos autorizados para quem está consultando (decidido no servidor).
+    [$scope, $scopeArgs] = $includeUnpublished && adminDeveloperIds() !== null ? adminCatalogScope() : catalogScope('d');
+    $where[] = $scope;
+    array_push($args, ...$scopeArgs);
     $inList = function (string $col, array $vals) use (&$where, &$args) {
         if (!$vals) return;
         $where[] = "$col IN (" . implode(',', array_fill(0, count($vals), '?')) . ')';
@@ -57,7 +65,22 @@ function devFilters(array $q, bool $includeUnpublished = false): array
     $inList('d.region', csvParam($q['region'] ?? null));
     $inList('d.status', csvParam($q['status'] ?? null));
     $inList('d.outdoor_area', csvParam($q['outdoor'] ?? null));
-    $inList('d.developer', csvParam($q['dev'] ?? null));
+    $devNames = csvParam($q['dev'] ?? null);
+    if ($devNames) {
+        $ph = implode(',', array_fill(0, count($devNames), '?'));
+        $where[] = "(d.developer IN ($ph) OR d.developer_id IN (SELECT id FROM developers WHERE name IN ($ph)))";
+        array_push($args, ...$devNames, ...$devNames);
+    }
+    // Construtora pelo slug do ambiente (/vivaz, /planoeplano). Só filtra: o acesso já foi limitado acima.
+    $cons = csvParam($q['cons'] ?? null);
+    if ($cons) {
+        $where[] = 'd.developer_id IN (SELECT id FROM developers WHERE slug IN (' . implode(',', array_fill(0, count($cons), '?')) . '))';
+        array_push($args, ...$cons);
+    }
+    $inList('d.construction_stage', csvParam($q['stage'] ?? null));
+    $inList('d.housing_program', csvParam($q['prog'] ?? null));
+    if (($q['avail'] ?? '') === '1') $where[] = '(d.units_available IS NULL OR d.units_available > 0)';
+    if (($q['featured'] ?? '') === '1') $where[] = 'd.featured = 1';
     $inList('d.neighborhood', csvParam($q['bairro'] ?? null));
     $inList('d.city', csvParam($q['cidade'] ?? null));
     $tipos = csvParam($q['tipo'] ?? null);
@@ -95,14 +118,15 @@ function devFilters(array $q, bool $includeUnpublished = false): array
 }
 
 /** Colunas devolvidas pela lista e pelo mapa. */
-const DEV_LIST_COLUMNS = "d.id, d.slug, d.name, d.developer, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
+const DEV_LIST_COLUMNS = "d.id, d.slug, d.name, COALESCE(d.developer, (SELECT dv.name FROM developers dv WHERE dv.id = d.developer_id)) AS developer,
+  d.developer_id, (SELECT dv.slug FROM developers dv WHERE dv.id = d.developer_id) AS developer_slug, d.construction_stage, d.housing_program, d.featured, d.state, d.status, d.region, d.address, d.neighborhood, d.city, d.lat, d.lng,
   d.min_price, d.area_label, d.area_min, d.area_max, d.dorms_label, d.parking_label, d.parking_max, d.outdoor_area, d.delivery_label,
   d.delivery_date, d.units_available, d.book_url, d.promotion, d.published, d.source, d.source_updated_at, d.updated_at,
   COALESCE(d.cover_url, (SELECT url FROM media m WHERE m.development_id = d.id AND m.kind IN ('foto','perspectiva') ORDER BY sort, id LIMIT 1)) AS cover_url,
   (SELECT GROUP_CONCAT(code ORDER BY code SEPARATOR ',') FROM income_bands b WHERE b.development_id = d.id) AS bands,
   (SELECT GROUP_CONCAT(DISTINCT t.name ORDER BY t.name SEPARATOR '|') FROM typologies t WHERE t.development_id = d.id) AS typologies,
-  NULLIF(GREATEST(COALESCE((SELECT MAX(t.price_from) FROM typologies t WHERE t.development_id = d.id), 0),
-                  COALESCE((SELECT MAX(u.price) FROM units u WHERE u.development_id = d.id AND u.status = 'disponivel'), 0)), 0) AS max_price";
+  COALESCE(d.price_max, NULLIF(GREATEST(COALESCE((SELECT MAX(t.price_from) FROM typologies t WHERE t.development_id = d.id), 0),
+                  COALESCE((SELECT MAX(u.price) FROM units u WHERE u.development_id = d.id AND u.status = 'disponivel'), 0)), 0)) AS max_price";
 
 function devListRow(array $r): array
 {
@@ -155,7 +179,7 @@ function mapSearch(array $q): array
           ORDER BY $order LIMIT $limit",
         array_merge($args, $boxArgs)
     );
-    $keep = ['id', 'slug', 'name', 'developer', 'status', 'region', 'neighborhood', 'city', 'lat', 'lng', 'min_price', 'max_price',
+    $keep = ['id', 'slug', 'name', 'developer', 'developer_slug', 'construction_stage', 'status', 'region', 'neighborhood', 'city', 'lat', 'lng', 'min_price', 'max_price',
         'dorms_label', 'area_label', 'parking_label', 'delivery_label', 'delivery_date', 'units_available', 'promotion', 'typologies', 'bands', 'cover_url'];
     $items = array_map(fn($r) => array_intersect_key(devListRow($r), array_flip($keep)), $rows);
     $total = (int)$agg['total'];
@@ -170,10 +194,22 @@ function mapSearch(array $q): array
     ];
 }
 
+/** Painel: administradores de construtora só veem o próprio catálogo (inclusive rascunhos). */
+function adminCatalogScope(): array
+{
+    $ids = adminDeveloperIds();
+    if ($ids === null) return ['1=1', []];
+    if (!$ids) return ['1=0', []];
+    return ['d.developer_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids];
+}
+
 function getDevelopmentFull(string $where, $val): ?array
 {
     $d = one("SELECT * FROM developments WHERE $where = ?", [$val]);
     if (!$d) return null;
+    $dv = $d['developer_id'] ? one('SELECT id, slug, name, logo_url, color_primary, website FROM developers WHERE id = ?', [$d['developer_id']]) : null;
+    $d['developer_info'] = $dv;
+    if (!$d['developer'] && $dv) $d['developer'] = $dv['name'];
     $d['income_bands'] = all('SELECT code, income_limit FROM income_bands WHERE development_id = ? ORDER BY code', [$d['id']]);
     $d['typologies'] = all('SELECT * FROM typologies WHERE development_id = ? ORDER BY sort, area', [$d['id']]);
     $d['units'] = all('SELECT * FROM units WHERE development_id = ? ORDER BY tower, CAST(number AS SIGNED), number', [$d['id']]);
@@ -214,6 +250,7 @@ function getBands(int $devId): array { return all('SELECT code, income_limit FRO
 function createDevelopment(array $data, ?array $user, string $source = 'manual'): int
 {
     $d = deriveFields($data);
+    if (empty($d['developer_id'])) $d['developer_id'] = defaultDeveloperId();
     $cols = array_values(array_filter(DEV_FIELDS, fn($f) => array_key_exists($f, $d)));
     $slug = uniqueSlug(slugify($d['slug'] ?? $d['name']));
     $id = insert(
@@ -221,7 +258,8 @@ function createDevelopment(array $data, ?array $user, string $source = 'manual')
         array_merge([$slug, $d['source'] ?? $source, $d['source_key'] ?? null], array_map(fn($c) => $d[$c] ?? null, $cols))
     );
     if (isset($d['income_bands'])) setBands($id, $d['income_bands']);
-    audit($user, 'create', 'development', $id, "Criou {$d['name']}", null);
+    audit($user, 'create', 'development', $id, "Criou {$d['name']}", null, $d['developer_id'] ? (int)$d['developer_id'] : null);
+    if ($d['developer_id'] && ($d['published'] ?? 1)) notifyDeveloper((int)$d['developer_id'], 'new_development', "Novo empreendimento: {$d['name']}", trim(($d['neighborhood'] ?? '') . ' ' . ($d['city'] ?? '')) ?: null, '/empreendimentos/' . $slug);
     return $id;
 }
 
@@ -248,7 +286,13 @@ function updateDevelopment(int $id, array $data, ?array $user, array $fields = D
         } else {
             q("UPDATE developments SET updated_at = UTC_TIMESTAMP() WHERE id = ?", [$id]);
         }
-        audit($user, $action, 'development', $id, ($action === 'sync' ? 'Sincronizou ' : 'Editou ') . $before['name'], $diff);
+        audit($user, $action, 'development', $id, ($action === 'sync' ? 'Sincronizou ' : 'Editou ') . $before['name'], $diff, $before['developer_id'] ? (int)$before['developer_id'] : null);
+        // Atualização centralizada: todos os usuários autorizados da construtora são avisados.
+        if ($before['developer_id'] && $before['published']) {
+            $link = '/empreendimentos/' . $before['slug'];
+            if (isset($diff['min_price']) || isset($diff['price_max'])) notifyDeveloper((int)$before['developer_id'], 'price_update', "Preço atualizado: {$before['name']}", 'Confira os novos valores.', $link);
+            elseif (isset($diff['units_available'])) notifyDeveloper((int)$before['developer_id'], 'availability_update', "Disponibilidade atualizada: {$before['name']}", ($d['units_available'] ?? null) !== null ? "{$d['units_available']} unidades disponíveis" : null, $link);
+        }
     }
     return $diff;
 }

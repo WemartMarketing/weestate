@@ -12,7 +12,7 @@ const MapExplorer = lazy(() => import('../components/map/MapExplorer.jsx'));
 
 const PAGE = 24;
 
-export default function Explore() {
+export default function Explore({ tenant = null }) {
   const catalog = useCatalog();
   const [sp, setSp] = useSearchParams();
   const f = useMemo(() => readFilters(sp), [sp]);
@@ -30,21 +30,23 @@ export default function Explore() {
   }, [mockOn, catalog.items]);
   const src = mockOn ? (mock ? { items: mock.items, meta: mock.meta, error: null } : { items: null, meta: null, error: null }) : catalog;
   const { items, meta, error } = src;
-  const mapSource = mockOn ? mock : httpSource;
+  const tenantSource = useMemo(() => (tenant ? { kind: 'api', search: (ff, o) => httpSource.search({ ...ff, cons: tenant.slug }, o) } : httpSource), [tenant]);
+  const mapSource = mockOn ? mock : tenantSource;
 
   const set = useCallback((patch) => setSp(writeFilters({ ...readFilters(sp), ...patch }), { replace: true }), [sp, setSp]);
   const clear = () => setSp(writeFilters({ ...readFilters(new URLSearchParams()), view: f.view, sort: f.sort, q: f.q, mock: f.mock }), { replace: true });
 
-  const results = useMemo(() => (items ? applyFilters(items, f) : []), [items, f]);
+  const scoped = useMemo(() => (items && tenant ? items.filter((d) => d.developer_slug === tenant.slug) : items), [items, tenant]);
+  const results = useMemo(() => (scoped ? applyFilters(scoped, f) : []), [scoped, f]);
   useEffect(() => setLimit(PAGE), [sp]);
-  useEffect(() => { document.title = 'Empreendimentos · Vitrine'; }, []);
+  useEffect(() => { document.title = `${tenant ? tenant.name + ' · ' : ''}Empreendimentos · WeEstate`; }, [tenant]);
 
   const safeMeta = { regions: [], statuses: [], bands: [], outdoor: [], developers: [], neighborhoods: [], cities: [], typologies: [], ...(meta || {}) };
   const head = (
     <div className="results-head">
       <div>
         <h1>{items ? `${results.length} ${results.length === 1 ? 'empreendimento' : 'empreendimentos'}` : 'Carregando…'}</h1>
-        <p className="sub">{f.q ? `Resultados para “${f.q}”` : 'Lançamentos, obras e prontos em São Paulo e Grande SP'}</p>
+        <p className="sub">{f.q ? `Resultados para “${f.q}”` : tenant ? `Catálogo oficial ${tenant.name}` : 'Lançamentos, obras e prontos em São Paulo e Grande SP'}</p>
       </div>
       <label>
         <span className="sr-only">Ordenar</span>

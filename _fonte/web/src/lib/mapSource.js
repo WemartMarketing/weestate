@@ -11,6 +11,7 @@ export const httpSource = {
   kind: 'api',
   async search(f, { bbox, limit = MAP_LIMIT, signal } = {}) {
     const qs = writeFilters({ ...f, view: '', mock: '' });
+    if (f.cons) qs.set('cons', f.cons);
     if (bbox) qs.set('bbox', bboxParam(bbox));
     qs.set('limit', String(limit));
     const r = await fetch(`/api/map?${qs}`, { credentials: 'same-origin', signal });

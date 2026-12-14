@@ -12,4 +12,5 @@ define('UPLOAD_DIR', dirname(__DIR__) . '/uploads');
 define('AGENT_TOKEN', env('AGENT_TOKEN'));
 define('INSTALL_KEY', env('INSTALL_KEY'));
 date_default_timezone_set('America/Sao_Paulo');
-foreach (['http', 'db', 'util', 'auth', 'developments', 'xlsx', 'importer', 'agent', 'routes'] as $f) require __DIR__ . "/$f.php";
+foreach (['http', 'db', 'migrations', 'util', 'auth', 'tenancy', 'developments', 'xlsx', 'importer', 'agent', 'materials', 'sharepoint', 'routes', 'routes_saas'] as $f) require __DIR__ . "/$f.php";
+define('MIGRATIONS_HASH', substr(sha1(implode(',', array_keys(migrationsList()))), 0, 12));

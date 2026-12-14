@@ -20,6 +20,8 @@ try {
         if ($origin !== '' && parse_url($origin, PHP_URL_HOST) . (parse_url($origin, PHP_URL_PORT) ? ':' . parse_url($origin, PHP_URL_PORT) : '') !== ($_SERVER['HTTP_HOST'] ?? '')) {
             fail(403, 'Origem inválida');
         }
+        // Cabeçalho próprio: navegadores não o enviam em requisições de outros sites sem permissão (CORS), o que bloqueia CSRF.
+        if (!str_starts_with($path, '/agent/') && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'weestate') fail(403, 'Requisição inválida');
     }
     route($method, $path);
     fail(404, 'Rota não encontrada');

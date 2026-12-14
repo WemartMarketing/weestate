@@ -73,8 +73,15 @@ function schemaSql(): array
 function migrate(PDO $pdo): void
 {
     $have = $pdo->query("SHOW TABLES LIKE 'login_attempts'")->fetchColumn();
-    if ($have) return;
-    foreach (schemaSql() as $sql) $pdo->exec($sql);
+    if (!$have) foreach (schemaSql() as $sql) $pdo->exec($sql);
+    // Migrations multi-tenant (_app/migrations.php): versionadas, com backup automático e rollback.
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+    $flag = dirname(__DIR__) . '/_backups/.migrated-' . MIGRATIONS_HASH;
+    if (is_file($flag)) return;
+    runMigrations($pdo);
+    if (!pendingMigrations($pdo)) @touch($flag);
 }
 
 /** Cria (ou redefine) o administrador do .env. Roda uma vez por combinação e-mail/senha. */
@@ -90,7 +97,7 @@ function ensureConfigAdmin(PDO $pdo): void
     $u = $pdo->prepare('SELECT id FROM users WHERE email = ?');
     $u->execute([$email]);
     $id = $u->fetchColumn();
-    if ($id) $pdo->prepare("UPDATE users SET password_hash = ?, role = 'admin', active = 1 WHERE id = ?")->execute([$hash, $id]);
-    else $pdo->prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")->execute([env('ADMIN_NAME', 'Administrador'), $email, $hash]);
+    if ($id) $pdo->prepare("UPDATE users SET password_hash = ?, role = 'admin', platform_role = 'SUPER_ADMIN', active = 1 WHERE id = ?")->execute([$hash, $id]);
+    else $pdo->prepare("INSERT INTO users (name, email, password_hash, role, platform_role) VALUES (?, ?, ?, 'admin', 'SUPER_ADMIN')")->execute([env('ADMIN_NAME', 'Administrador'), $email, $hash]);
     $pdo->prepare("INSERT INTO settings (`key`, `value`) VALUES ('config_admin', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")->execute([$mark]);
 }

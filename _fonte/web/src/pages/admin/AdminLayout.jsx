@@ -1,26 +1,30 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
-import { Home, Building2, Upload, RefreshCw, Users, History, LogOut, Menu, ExternalLink, LayoutDashboard } from 'lucide-react';
-import { api } from '../../lib/api.js';
+import { Building2, Upload, RefreshCw, Users, History, LogOut, Menu, ExternalLink, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { useSession } from '../../lib/session.jsx';
+import { Brand } from '../../components/chrome.jsx';
 import Login from './Login.jsx';
 
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
 
 export default function AdminLayout() {
-  const [user, setUser] = useState(undefined);
+  const { me: user, setMe: setUser, logout: endSession } = useSession();
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
-  useEffect(() => { api('/auth/me').then(setUser).catch(() => setUser(null)); }, []);
-  useEffect(() => { document.title = 'Painel · Vitrine'; }, []);
+  useEffect(() => { document.title = 'Catálogo · WeEstate'; }, []);
 
   if (user === undefined) return <div className="login-wrap"><div className="sk" style={{ width: 320, height: 200, borderRadius: 18 }} /></div>;
   if (!user) return <Login onLogin={setUser} />;
+  if (!user.areas?.master) {
+    return <div className="login-wrap"><div className="login-card"><Brand /><h2 style={{ fontSize: 18 }}>Acesso restrito</h2><p className="muted">Sua conta não administra o catálogo.</p><Link className="btn btn-primary" to="/inicio">Ir para o catálogo</Link></div></div>;
+  }
 
   const can = (p) => user.permissions?.includes(p);
-  const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); nav('/admin'); };
+  const logout = async () => { await endSession(); nav('/admin'); };
   const links = [
-    ['/admin', 'Visão geral', LayoutDashboard, true],
+    ['/master', 'Painel Master', ShieldCheck],
+    ['/admin', 'Visão do catálogo', LayoutDashboard, true],
     ['/admin/empreendimentos', 'Empreendimentos', Building2],
     can('import') && ['/admin/importar', 'Importar planilha', Upload],
     ['/admin/sincronizacao', 'Sincronização', RefreshCw],
@@ -32,14 +36,14 @@ export default function AdminLayout() {
     <AuthCtx.Provider value={{ user, can }}>
       <div className="admin">
         <nav className={`admin-nav ${open ? 'open' : ''}`} onClick={() => setOpen(false)}>
-          <Link to="/" className="brand"><span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span><span>Vitrine<small>Painel administrativo</small></span></Link>
+          <Brand sub="Catálogo de empreendimentos" to="/master" />
           {links.map(([to, label, Ic, end]) => (
             <NavLink key={to} to={to} end={end}><Ic size={17} />{label}</NavLink>
           ))}
           <div className="spacer" />
           <a href="/" target="_blank" rel="noreferrer"><ExternalLink size={17} />Ver site</a>
           <button className="navbtn" onClick={logout}><LogOut size={17} />Sair</button>
-          <div className="me">{user.name}<small>{user.email} · {user.role}</small></div>
+          <div className="me">{user.name}<small>{user.email} · {user.role_label || user.memberships?.[0]?.role_label}</small></div>
         </nav>
         {open && <div className="drawer-backdrop" style={{ zIndex: 85 }} onClick={() => setOpen(false)} />}
         <div style={{ minWidth: 0 }}>

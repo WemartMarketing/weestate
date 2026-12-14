@@ -1,14 +1,10 @@
 <?php
-// Sessão por cookie httpOnly + permissões por papel (mesmas regras da versão Node).
+// Sessões (cookie httpOnly, token aleatório guardado só como hash), senhas e limites de tentativas.
+// Papéis e permissões (RBAC multi-tenant) ficam em tenancy.php.
 declare(strict_types=1);
 
 const COOKIE = 'ti_session';
 const SESSION_DAYS = 7;
-const ROLES = [
-    'admin' => ['read', 'write', 'import', 'sync', 'users'],
-    'editor' => ['read', 'write', 'import', 'sync'],
-    'leitor' => ['read'],
-];
 
 function hashPassword(string $pw): string { return password_hash($pw, PASSWORD_DEFAULT); }
 
@@ -17,6 +13,13 @@ function verifyPassword(string $pw, string $stored): bool
 {
     if (str_starts_with($stored, 'scrypt$')) return false;
     return password_verify($pw, $stored);
+}
+
+function validatePassword(string $pw): void
+{
+    if (strlen($pw) < 8) fail(400, 'A senha precisa ter pelo menos 8 caracteres');
+    if (strlen($pw) > 200) fail(400, 'Senha muito longa');
+    if (!preg_match('/[A-Za-z]/', $pw) || !preg_match('/\d/', $pw)) fail(400, 'Use letras e números na senha');
 }
 
 function isHttps(): bool
@@ -28,12 +31,24 @@ function isHttps(): bool
 
 function b64url(string $b): string { return rtrim(strtr(base64_encode($b), '+/', '-_'), '='); }
 
-function createSession(int $userId): void
+function setSessionCookie(string $token, int $expires): void
 {
-    $token = b64url(random_bytes(32));
-    $expires = time() + SESSION_DAYS * 86400;
-    q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', [hash('sha256', $token), $userId, gmdate('Y-m-d\TH:i:s.000\Z', $expires)]);
     setcookie(COOKIE, $token, ['expires' => $expires, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => isHttps()]);
+}
+
+function createSession(int $userId, ?int $impersonatorId = null): void
+{
+    // Rotação: o token anterior deste navegador deixa de valer.
+    $old = $_COOKIE[COOKIE] ?? null;
+    if ($old) q('DELETE FROM sessions WHERE token_hash = ?', [hash('sha256', $old)]);
+    $token = b64url(random_bytes(32));
+    $expires = time() + ($impersonatorId ? 2 * 3600 : SESSION_DAYS * 86400);
+    q('INSERT INTO sessions (token_hash, user_id, expires_at, impersonator_id, created_at, ip) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), ?)',
+        [hash('sha256', $token), $userId, gmdate('Y-m-d\TH:i:s.000\Z', $expires), $impersonatorId, clientIp()]);
+    q('DELETE FROM sessions WHERE expires_at < ?', [gmdate('Y-m-d\TH:i:s.000\Z')]);
+    $_COOKIE[COOKIE] = $token;
+    setSessionCookie($token, $expires);
+    resetCurrentUser();
 }
 
 function destroySession(): void
@@ -41,42 +56,50 @@ function destroySession(): void
     $t = $_COOKIE[COOKIE] ?? null;
     if ($t) q('DELETE FROM sessions WHERE token_hash = ?', [hash('sha256', $t)]);
     setcookie(COOKIE, '', ['expires' => 1, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => isHttps()]);
+    unset($_COOKIE[COOKIE]);
+    resetCurrentUser();
 }
 
-function currentUser(): ?array
+function revokeUserSessions(int $userId): void { q('DELETE FROM sessions WHERE user_id = ?', [$userId]); }
+
+function resetCurrentUser(): void { currentUser(true); }
+
+function currentUser(bool $reset = false): ?array
 {
     static $loaded = false, $user = null;
+    if ($reset) { $loaded = false; $user = null; if (function_exists('resetCtx')) resetCtx(); return null; }
     if ($loaded) return $user;
     $loaded = true;
     $t = $_COOKIE[COOKIE] ?? null;
     if (!$t) return null;
-    $row = one('SELECT u.id, u.name, u.email, u.role, u.active, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hash('sha256', $t)]);
-    if ($row && $row['active'] && strtotime($row['expires_at']) > time()) {
-        $user = ['id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'], 'role' => $row['role']];
+    $row = one('SELECT u.id, u.name, u.email, u.role, u.platform_role, u.phone, u.creci, u.active, u.deleted_at, s.expires_at, s.impersonator_id
+                  FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hash('sha256', $t)]);
+    if ($row && $row['active'] && !$row['deleted_at'] && strtotime($row['expires_at']) > time()) {
+        $user = [
+            'id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'],
+            'platform_role' => $row['platform_role'], 'role' => $row['platform_role'] ?: 'USER',
+            'phone' => $row['phone'], 'creci' => $row['creci'],
+            'impersonator_id' => $row['impersonator_id'] ? (int)$row['impersonator_id'] : null,
+        ];
     }
     return $user;
 }
 
-function can(?array $user, string $perm): bool
-{
-    return $user !== null && in_array($perm, ROLES[$user['role']] ?? [], true);
-}
+function clientIp(): string { return substr($_SERVER['REMOTE_ADDR'] ?? '?', 0, 64); }
 
-function requirePerm(string $perm): array
+/** Limite de tentativas por IP e finalidade (janela deslizante). */
+function rateLimit(string $bucket, int $max, int $windowSec): void
 {
-    $u = currentUser();
-    if (!$u) fail(401, 'Não autenticado');
-    if (!can($u, $perm)) fail(403, 'Sem permissão');
-    return $u;
+    $now = time();
+    $key = substr($bucket . '|' . clientIp(), 0, 191);
+    q('DELETE FROM login_attempts WHERE ip = ? AND at < ?', [$key, $now - $windowSec]);
+    $n = (int)one('SELECT COUNT(*) n FROM login_attempts WHERE ip = ?', [$key])['n'];
+    if ($n >= $max) fail(429, 'Muitas tentativas. Tente novamente em alguns minutos.');
+    q('INSERT INTO login_attempts (ip, at) VALUES (?, ?)', [$key, $now]);
 }
-
-function clientIp(): string { return $_SERVER['REMOTE_ADDR'] ?? '?'; }
 
 function loginRateLimit(): void
 {
-    $now = time();
-    q('DELETE FROM login_attempts WHERE at < ?', [$now - 900]);
-    $n = (int)one('SELECT COUNT(*) n FROM login_attempts WHERE ip = ?', [clientIp()])['n'];
-    if ($n >= 10) fail(429, 'Muitas tentativas. Tente novamente em alguns minutos.');
-    q('INSERT INTO login_attempts (ip, at) VALUES (?, ?)', [clientIp(), $now]);
+    q('DELETE FROM login_attempts WHERE at < ?', [time() - 3600]);
+    rateLimit('login', 10, 900);
 }
