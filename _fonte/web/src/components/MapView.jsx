@@ -19,7 +19,7 @@ function FitBounds({ points }) {
 }
 
 function icon(d, active) {
-  const label = d.min_price ? moneyShort(d.min_price).replace('R$ ', '') : d.status === 'Esgotado' ? 'Esgotado' : '—';
+  const label = d.locked ? '•' : d.min_price ? moneyShort(d.min_price).replace('R$ ', '') : d.status === 'Esgotado' ? 'Esgotado' : '—';
   return L.divIcon({ className: '', html: `<span class="price-marker${active ? ' active' : ''}">${label}</span>`, iconSize: [0, 0] });
 }
 
@@ -44,7 +44,7 @@ export default function MapView({ items, activeId, single = false }) {
                   <StatusBadge status={d.status} />
                   <h4 style={{ marginTop: 6 }}><Link to={`/empreendimentos/${d.slug}`}>{d.name}</Link></h4>
                   <div className="muted" style={{ fontSize: 12.5 }}>{d.neighborhood}</div>
-                  <div style={{ marginTop: 4, fontWeight: 650 }}>{d.min_price ? `a partir de ${money(d.min_price)}` : 'Valor sob consulta'}</div>
+                  <div style={{ marginTop: 4, fontWeight: 650 }}>{d.locked ? 'Entre para ver o valor' : d.min_price ? `a partir de ${money(d.min_price)}` : 'Valor sob consulta'}</div>
                 </div>
               </Popup>
             )}

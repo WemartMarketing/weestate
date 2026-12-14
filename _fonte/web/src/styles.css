@@ -114,7 +114,7 @@ p { margin: 0; }
 .view-toggle { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; padding: 3px; gap: 2px; background: #fff; flex: none; }
 .view-toggle button { height: 30px; padding: 0 12px; border-radius: 999px; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .view-toggle button.on { background: var(--bg-sunk); color: var(--ink); }
-@media (max-width: 760px) { .view-toggle button span { display: none; } .view-toggle button { padding: 0 9px; } }
+@media (max-width: 760px) { .view-toggle button span:not(.keep) { display: none; } .view-toggle button { padding: 0 9px; } }
 
 .popover {
   position: absolute; z-index: 60; margin-top: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
@@ -622,3 +622,28 @@ p { margin: 0; }
   .leaflet-control-attribution { margin-bottom: 76px !important; }
 }
 .cluster-pin.highlight { transform: scale(1.12); background: var(--m-emerald-ink); box-shadow: 0 0 0 4px #fff, 0 0 0 8px rgba(8, 127, 105, .35), 0 6px 14px rgba(8, 127, 105, .35); }
+
+/* ---------- Conta do corretor: entrar, cadastro e conteúdo bloqueado ---------- */
+.account { display: inline-flex; align-items: center; gap: 6px; }
+.account-name { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 550; color: var(--ink-2); padding: 0 6px; }
+@media (max-width: 640px) { .hide-xs { display: none; } .update-pill { display: none; } }
+.locked-price { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--accent, #047857); text-decoration: none; }
+.locked-price:hover { text-decoration: underline; text-underline-offset: 3px; }
+.locked-price.compact { font-size: 12.5px; }
+.price-box .val .locked-price { font-size: 16px; }
+.locked-panel { border: 1px dashed var(--line-2); border-radius: 16px; padding: 32px 24px; text-align: center; display: grid; justify-items: center; gap: 10px; background: var(--bg-soft); margin: 8px 0 24px; }
+.locked-panel h3 { font-size: 17px; }
+.locked-panel p { color: var(--muted); max-width: 520px; font-size: 14px; }
+.locked-panel .lp-ic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); color: var(--ink-2); }
+.locked-panel .lp-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.auth-page { min-height: calc(100dvh - 140px); display: grid; place-items: center; padding: 32px 16px; background: var(--bg-soft); }
+.auth-card { width: min(480px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 28px; box-shadow: var(--shadow); display: grid; gap: 14px; }
+.auth-card h1 { font-size: 22px; }
+.auth-form { display: grid; gap: 14px; }
+.auth-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 520px) { .auth-row { grid-template-columns: 1fr; } }
+.auth-alt { font-size: 13.5px; text-align: center; }
+.auth-alt a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.auth-done { display: grid; justify-items: center; gap: 10px; text-align: center; color: var(--ink-2); }
+.auth-done svg { color: #059669; }
+.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }

@@ -13,9 +13,22 @@ export default function AdminLayout() {
   const nav = useNavigate();
   useEffect(() => { api('/auth/me').then(setUser).catch(() => setUser(null)); }, []);
   useEffect(() => { document.title = 'Painel · Vitrine'; }, []);
+  const [pendingUsers, setPendingUsers] = useState(0);
+  useEffect(() => {
+    if (user?.permissions?.includes('users')) api('/admin/users/pending-count').then((x) => setPendingUsers(x.n)).catch(() => {});
+  }, [user]);
 
   if (user === undefined) return <div className="login-wrap"><div className="sk" style={{ width: 320, height: 200, borderRadius: 18 }} /></div>;
   if (!user) return <Login onLogin={setUser} />;
+  if (user.role === 'corretor') {
+    return (
+      <div className="login-wrap"><div className="login-card" style={{ textAlign: 'center' }}>
+        <h1>Área da equipe</h1>
+        <p className="muted" style={{ margin: '8px 0 18px' }}>Sua conta é de corretor: valores, disponibilidade e materiais ficam liberados direto no site.</p>
+        <Link className="btn btn-primary" to="/">Ir para os empreendimentos</Link>
+      </div></div>
+    );
+  }
 
   const can = (p) => user.permissions?.includes(p);
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); setUser(null); nav('/admin'); };
@@ -34,7 +47,7 @@ export default function AdminLayout() {
         <nav className={`admin-nav ${open ? 'open' : ''}`} onClick={() => setOpen(false)}>
           <Link to="/" className="brand"><span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span><span>Vitrine<small>Painel administrativo</small></span></Link>
           {links.map(([to, label, Ic, end]) => (
-            <NavLink key={to} to={to} end={end}><Ic size={17} />{label}</NavLink>
+            <NavLink key={to} to={to} end={end}><Ic size={17} />{label}{to === '/admin/usuarios' && pendingUsers > 0 && <span className="nav-count">{pendingUsers}</span>}</NavLink>
           ))}
           <div className="spacer" />
           <a href="/" target="_blank" rel="noreferrer"><ExternalLink size={17} />Ver site</a>

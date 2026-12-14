@@ -132,7 +132,7 @@ export function MoreFilters({ f, set, meta, onClose, resultCount, clear }) {
           <div className="fgroup"><h4>Bairro</h4><CheckList options={meta.neighborhoods} value={f.bairro} onChange={(v) => set({ bairro: v })} placeholder="Buscar bairro" /></div>
           <div className="fgroup"><h4>Construtora</h4><CheckList options={meta.developers} value={f.dev} onChange={(v) => set({ dev: v })} placeholder="Buscar construtora" empty="Nenhuma construtora cadastrada ainda" /></div>
           <div className="fgroup"><h4>Status</h4><Chips options={meta.statuses} value={f.status} onChange={(v) => set({ status: v })} /></div>
-          <div className="fgroup"><h4>Valor a partir de</h4><PriceFields f={f} set={set} /></div>
+          {!meta.locked && <div className="fgroup"><h4>Valor a partir de</h4><PriceFields f={f} set={set} /></div>}
           <div className="fgroup"><h4>Tipologia</h4>{meta.typologies.length ? <Chips options={meta.typologies} value={f.tipo} onChange={(v) => set({ tipo: v })} /> : <p className="muted" style={{ fontSize: 13 }}>Nenhuma tipologia cadastrada ainda</p>}</div>
           <div className="fgroup"><h4>Metragem</h4><AreaFields f={f} set={set} /></div>
           <div className="fgroup"><h4>Dormitórios</h4><Chips options={['1', '2', '3']} value={f.dorms} onChange={(v) => set({ dorms: v })} render={(o) => (o === '3' ? '3+' : o)} /></div>
@@ -186,7 +186,7 @@ export function FilterBar({ f, set, meta, clear, onOpenAll }) {
               </>
             )}
           </PillMenu>
-          <PillMenu label="Valor" active={!!(f.min || f.max)} width={340}>
+          {!meta.locked && <PillMenu label="Valor" active={!!(f.min || f.max)} width={340}>
             {(close) => (
               <>
                 <h4>Valor a partir de</h4>
@@ -194,7 +194,7 @@ export function FilterBar({ f, set, meta, clear, onOpenAll }) {
                 <div className="popover-foot"><button className="link-btn" onClick={() => set({ min: '', max: '' })}>Limpar</button><button className="btn btn-primary btn-sm" onClick={close}>Aplicar</button></div>
               </>
             )}
-          </PillMenu>
+          </PillMenu>}
           <PillMenu label="Dormitórios" active={!!f.dorms.length} width={260}>
             {(close) => (
               <>
@@ -228,7 +228,7 @@ export function FilterBar({ f, set, meta, clear, onOpenAll }) {
         <div className="view-toggle" role="group" aria-label="Modo de visualização">
           {[['cards', LayoutGrid, 'Cards'], ['lista', List, 'Lista'], ['mapa', MapIcon, 'Mapa']].map(([v, Icon, l]) => (
             <button key={v} type="button" className={f.view === v ? 'on' : ''} aria-pressed={f.view === v} onClick={() => set({ view: v })}>
-              <Icon size={15} /><span>{l}</span>
+              <Icon size={15} /><span className={v === 'mapa' ? 'keep' : ''}>{l}</span>
             </button>
           ))}
         </div>

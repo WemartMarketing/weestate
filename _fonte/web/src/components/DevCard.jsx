@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { BedDouble, Car, Ruler, CalendarClock, MapPin, Building2 } from 'lucide-react';
 import { Photo, StatusBadge } from './ui.jsx';
+import { LockedPrice } from './Locked.jsx';
 import { money, areaText, dormsText, parkingText, deliveryText, REGION_NAMES } from '../lib/format.js';
 
 export function DevCard({ d, eager, onHover }) {
@@ -24,7 +25,7 @@ export function DevCard({ d, eager, onHover }) {
         </h3>
         <p className="loc"><MapPin size={13} /> {[d.neighborhood, REGION_NAMES[d.region] || d.region].filter(Boolean).join(' · ')}</p>
         <div className="price">
-          {d.min_price ? (
+          {d.locked ? <LockedPrice /> : d.min_price ? (
             <>
               <small>a partir de</small>
               <strong className="tnum">{money(d.min_price)}</strong>
@@ -69,7 +70,7 @@ export function DevRow({ d }) {
         </div>
       </div>
       <div className="right">
-        {d.min_price ? (
+        {d.locked ? <LockedPrice compact /> : d.min_price ? (
           <>
             <small>a partir de</small>
             <strong className="tnum">{money(d.min_price)}</strong>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, Check, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { dateBR } from '../../lib/format.js';
 import { useAuth } from './AdminLayout.jsx';
@@ -8,7 +8,9 @@ const ROLE_INFO = {
   admin: 'Tudo, inclusive usuários e permissões',
   editor: 'Edita empreendimentos, importa planilhas e sincroniza',
   leitor: 'Só consulta o painel e o histórico',
+  corretor: 'Corretor aprovado: vê valores, disponibilidade e materiais no site; sem acesso ao painel',
 };
+const STATUS_LABEL = { pendente: 'Aguardando', ativo: 'Aprovado', recusado: 'Recusado' };
 
 export default function UsersPage() {
   const { user } = useAuth();
@@ -26,6 +28,13 @@ export default function UsersPage() {
     setErr(''); setMsg('');
     try { await api(`/admin/users/${u.id}`, { method: 'PUT', body }); setMsg('Usuário atualizado'); load(); } catch (x) { setErr(x.message); }
   };
+  const review = async (u, decision) => {
+    if (decision === 'recusado' && !confirm(`Recusar o cadastro de ${u.name}?`)) return;
+    setErr(''); setMsg('');
+    try { await api(`/admin/users/${u.id}/review`, { method: 'POST', body: { decision } }); setMsg(decision === 'ativo' ? `${u.name} aprovado` : `${u.name} recusado`); load(); } catch (x) { setErr(x.message); }
+  };
+  const pending = data.users.filter((u) => u.status === 'pendente');
+  const others = data.users.filter((u) => u.status !== 'pendente');
   const resetPw = (u) => {
     const pw = prompt(`Nova senha para ${u.email} (mín. 8 caracteres):`);
     if (pw) upd(u, { password: pw });
@@ -36,14 +45,35 @@ export default function UsersPage() {
       {err && <div className="error-box" style={{ marginBottom: 14 }}>{err}</div>}
       {msg && <div className="ok-box" style={{ marginBottom: 14 }}>{msg}</div>}
       <div className="panel">
+        <h2>Cadastros aguardando aprovação {pending.length > 0 && <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span>}</h2>
+        {pending.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CRECI</th><th>Imobiliária</th><th>Pedido em</th><th /></tr></thead>
+              <tbody>{pending.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.name}</td><td>{u.email}</td><td>{u.phone}</td><td>{u.creci}</td><td>{u.agency || '—'}</td><td>{dateBR(u.created_at, true)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <button className="btn btn-sm btn-primary" onClick={() => review(u, 'ativo')}><Check size={15} /> Aprovar</button>{' '}
+                    <button className="btn btn-sm" onClick={() => review(u, 'recusado')}><X size={15} /> Recusar</button>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="muted" style={{ fontSize: 13.5 }}>Nenhum cadastro pendente. Corretores se cadastram em <code>/cadastro</code> no site.</p>}
+      </div>
+      <div className="panel">
+        <h2>Usuários</h2>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Ativo</th><th>Desde</th><th /></tr></thead>
-            <tbody>{data.users.map((u) => (
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Situação</th><th>Ativo</th><th>Desde</th><th /></tr></thead>
+            <tbody>{others.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}{u.id === user.id && <span className="tag" style={{ marginLeft: 6 }}>você</span>}</td>
-                <td>{u.email}{u.needs_password && <span className="tag tone-amber" style={{ marginLeft: 6 }} title="Criado no computador: defina uma senha nova para usar no site">senha pendente</span>}</td>
+                <td>{u.email}{u.needs_password && <span className="tag tone-amber" style={{ marginLeft: 6 }} title="Criado no computador: defina uma senha nova para usar no site">senha pendente</span>}{u.creci && <div className="muted" style={{ fontSize: 12 }}>CRECI {u.creci}{u.agency ? ` · ${u.agency}` : ''}{u.phone ? ` · ${u.phone}` : ''}</div>}</td>
                 <td><select className="select" style={{ height: 32, width: 120 }} value={u.role} disabled={u.id === user.id} onChange={(e) => upd(u, { role: e.target.value })}>{data.roles.map((r) => <option key={r}>{r}</option>)}</select></td>
+                <td>{STATUS_LABEL[u.status] || u.status || 'Aprovado'}{u.status === 'recusado' && <> · <button className="btn btn-sm" onClick={() => review(u, 'ativo')}>Aprovar</button></>}</td>
                 <td><input type="checkbox" checked={!!u.active} disabled={u.id === user.id} onChange={(e) => upd(u, { active: e.target.checked })} aria-label="Ativo" /></td>
                 <td>{dateBR(u.created_at)}</td>
                 <td><button className="btn btn-sm" onClick={() => resetPw(u)}>Redefinir senha</button></td>

@@ -8,7 +8,11 @@ const ROLES = [
     'admin' => ['read', 'write', 'import', 'sync', 'users'],
     'editor' => ['read', 'write', 'import', 'sync'],
     'leitor' => ['read'],
+    'corretor' => [], // corretor aprovado: vê valores e materiais no site, sem acesso ao painel
 ];
+
+/** Corretores aprovados e equipe interna veem valores, espelho, plantas e materiais de vendas. */
+function canSeeCommercial(): bool { return currentUser() !== null; }
 
 function hashPassword(string $pw): string { return password_hash($pw, PASSWORD_DEFAULT); }
 
@@ -50,8 +54,8 @@ function currentUser(): ?array
     $loaded = true;
     $t = $_COOKIE[COOKIE] ?? null;
     if (!$t) return null;
-    $row = one('SELECT u.id, u.name, u.email, u.role, u.active, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hash('sha256', $t)]);
-    if ($row && $row['active'] && strtotime($row['expires_at']) > time()) {
+    $row = one('SELECT u.id, u.name, u.email, u.role, u.active, u.status, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hash('sha256', $t)]);
+    if ($row && $row['active'] && $row['status'] === 'ativo' && strtotime($row['expires_at']) > time()) {
         $user = ['id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'], 'role' => $row['role']];
     }
     return $user;

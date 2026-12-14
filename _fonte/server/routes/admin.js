@@ -203,7 +203,20 @@ r.post('/drive-import', requirePerm('sync'), (req, res) => {
 
 // ---------- Usuários e permissões ----------
 r.get('/users', requirePerm('users'), (_req, res) => {
-  res.json({ roles: Object.keys(ROLES), users: db.prepare('SELECT id, name, email, role, active, created_at FROM users ORDER BY name').all() });
+  res.json({ roles: Object.keys(ROLES), users: db.prepare("SELECT id, name, email, role, active, status, phone, creci, agency, created_at, reviewed_at FROM users ORDER BY status = 'pendente' DESC, name").all() });
+});
+// Aprovação de cadastros de corretores.
+r.get('/users/pending-count', requirePerm('users'), (_req, res) => res.json({ n: db.prepare("SELECT COUNT(*) n FROM users WHERE status = 'pendente'").get().n }));
+r.post('/users/:id/review', requirePerm('users'), (req, res) => {
+  const id = Number(req.params.id);
+  const decision = req.body?.decision;
+  if (!['ativo', 'recusado'].includes(decision)) return res.status(400).json({ error: 'Decisão inválida' });
+  const u = db.prepare('SELECT id, email, status FROM users WHERE id = ?').get(id);
+  if (!u) return res.status(404).json({ error: 'Não encontrado' });
+  db.prepare("UPDATE users SET status = ?, reviewed_at = datetime('now'), reviewed_by = ? WHERE id = ?").run(decision, req.user.id, id);
+  if (decision !== 'ativo') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  audit(req.user, decision === 'ativo' ? 'approve' : 'reject', 'user', id, `Cadastro ${u.email} ${decision === 'ativo' ? 'aprovado' : 'recusado'}`, { status: [u.status, decision] });
+  res.json({ ok: true });
 });
 r.post('/users', requirePerm('users'), (req, res) => {
   const { name, email, password, role = 'editor' } = req.body || {};

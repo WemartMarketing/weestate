@@ -73,8 +73,18 @@ function schemaSql(): array
 function migrate(PDO $pdo): void
 {
     $have = $pdo->query("SHOW TABLES LIKE 'login_attempts'")->fetchColumn();
-    if ($have) return;
-    foreach (schemaSql() as $sql) $pdo->exec($sql);
+    if (!$have) foreach (schemaSql() as $sql) $pdo->exec($sql);
+    // Cadastro de corretores com aprovação (colunas adicionadas depois da instalação original).
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'status'")->fetchColumn()) {
+        $pdo->exec("ALTER TABLE users
+            ADD COLUMN phone VARCHAR(30) NULL,
+            ADD COLUMN creci VARCHAR(30) NULL,
+            ADD COLUMN agency VARCHAR(160) NULL,
+            ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'ativo',
+            ADD COLUMN reviewed_at DATETIME NULL,
+            ADD COLUMN reviewed_by INT NULL,
+            ADD INDEX idx_users_status (status)");
+    }
 }
 
 /** Cria (ou redefine) o administrador do .env. Roda uma vez por combinação e-mail/senha. */

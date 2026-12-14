@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import './styles.css';
 import SiteLayout from './components/SiteLayout.jsx';
 import Explore from './pages/Explore.jsx';
+import { Entrar, Cadastro } from './pages/Auth.jsx';
 
 const Development = lazy(() => import('./pages/Development.jsx'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout.jsx'));
@@ -27,6 +28,8 @@ createRoot(document.getElementById('root')).render(
           <Route element={<SiteLayout />}>
             <Route index element={<Explore />} />
             <Route path="empreendimentos/:slug" element={<Development />} />
+            <Route path="entrar" element={<Entrar />} />
+            <Route path="cadastro" element={<Cadastro />} />
             <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="admin" element={<AdminLayout />}>

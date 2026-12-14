@@ -2,6 +2,7 @@ import { readFilters } from '../../web/src/lib/filters.js';
 import { searchMap, parseBbox } from '../../web/src/lib/mapSearch.js';
 import { Router } from 'express';
 import { db, getSetting } from '../db.js';
+import { canSeeCommercial } from '../auth.js';
 
 const r = Router();
 
@@ -81,14 +82,34 @@ export function getDevelopmentFull(where, val) {
   return d;
 }
 
-r.get('/meta', (_req, res) => {
+// Sem login aprovado: fotos e dados gerais, sem valores, espelho, plantas nem materiais (igual a _app/developments.php).
+const LOCKED_MEDIA = new Set(['planta', 'tabela', 'documento', 'video', 'link']);
+function publicQuery(q) {
+  const { min, max, minPrice, maxPrice, ...rest } = q;
+  if (['preco_asc', 'preco_desc'].includes(rest.sort)) delete rest.sort;
+  return rest;
+}
+const stripListItem = (d) => ({ ...d, min_price: null, max_price: null, book_url: null, promotion: null, locked: true });
+function stripFull(d) {
+  return {
+    ...d, min_price: null, book_url: null, promotion: null, commercial_conditions: null,
+    units: [], units_locked: d.units.length,
+    typologies: d.typologies.map((t) => ({ ...t, price_from: null, floorplan_url: null })),
+    media: d.media.filter((m) => !LOCKED_MEDIA.has(m.kind)),
+    locked_media: d.media.filter((m) => LOCKED_MEDIA.has(m.kind)).length,
+    locked: true,
+  };
+}
+
+r.get('/meta', (req, res) => {
   const c = db.prepare('SELECT COUNT(*) n, MIN(min_price) pmin, MAX(min_price) pmax FROM developments WHERE published = 1').get();
   const last = db.prepare("SELECT MAX(source_updated_at) v FROM developments WHERE published = 1").get().v;
   const distinct = (col) => db.prepare(`SELECT DISTINCT ${col} v FROM developments WHERE published = 1 AND ${col} IS NOT NULL AND ${col} <> '' ORDER BY 1`).all().map((x) => x.v);
   res.json({
     total: c.n,
-    priceMin: c.pmin,
-    priceMax: c.pmax,
+    priceMin: canSeeCommercial(req.user) ? c.pmin : null,
+    priceMax: canSeeCommercial(req.user) ? c.pmax : null,
+    locked: !canSeeCommercial(req.user),
     lastCommercialUpdate: getSetting('last_commercial_update'),
     lastSourceUpdate: last,
     regions: distinct('region'),
@@ -103,19 +124,25 @@ r.get('/meta', (_req, res) => {
   });
 });
 
-r.get('/developments', (req, res) => res.json(listDevelopments(req.query)));
+r.get('/developments', (req, res) => {
+  if (canSeeCommercial(req.user)) return res.json(listDevelopments(req.query));
+  res.json(listDevelopments(publicQuery(req.query)).map(stripListItem));
+});
 
 // Modo mapa (desenvolvimento). Em produção quem responde é o PHP: _app/developments.php → mapSearch().
 r.get('/map', (req, res) => {
-  const f = readFilters(new URLSearchParams(req.query));
+  const ok = canSeeCommercial(req.user);
+  const f = readFilters(new URLSearchParams(ok ? req.query : publicQuery(req.query)));
   const all = listDevelopments({ sort: f.sort });
-  res.json(searchMap(all, f, { bbox: parseBbox(req.query.bbox), limit: req.query.limit }));
+  const out = searchMap(all, f, { bbox: parseBbox(req.query.bbox), limit: req.query.limit });
+  if (!ok) out.items = out.items.map(stripListItem);
+  res.json(out);
 });
 
 r.get('/developments/:slug', (req, res) => {
   const d = getDevelopmentFull('slug', req.params.slug);
   if (!d || (!d.published && !req.user)) return res.status(404).json({ error: 'Empreendimento não encontrado' });
-  res.json(d);
+  res.json(canSeeCommercial(req.user) ? d : stripFull(d));
 });
 
 export default r;
