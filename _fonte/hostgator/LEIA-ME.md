@@ -6,7 +6,7 @@ A raiz deste repositório **é o site** (HTML + PHP + MySQL), pronto para a Host
 |---|---|
 | `index.html`, `index.php`, `assets/` | Site e painel (`/admin`) |
 | `api.php`, `_app/` | API em PHP |
-| `.env` | Banco MySQL, administrador e chaves |
+| `.env` | Banco MySQL, administrador e chaves — **não vai para o GitHub**; existe só no servidor e no computador do escritório |
 | `_sql/weestate.sql` | Banco completo para importar no phpMyAdmin |
 | `uploads/` | Fotos e plantas |
 | `.htaccess` | Rotas e bloqueio de `.env`, `_app`, `_sql`, `_fonte`, `.git` |
