@@ -21,7 +21,7 @@ export default function Login({ onLogin }) {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand"><img className="brand-logo" src="/logo-weestate.webp" alt="WeEstate" width="200" height="37" /><small className="brand-sub">Painel</small></div>
+        <div className="brand"><img className="brand-logo" src="/logo-weestate-v2.webp" alt="WeEstate" width="132" height="30" /><small className="brand-sub">Painel</small></div>
         <div><h1 style={{ fontSize: 20 }}>Entrar</h1><p className="muted" style={{ fontSize: 14, marginTop: 4 }}>Acesso restrito à equipe.</p></div>
         {err && <div className="error-box">{err}</div>}
         <label className="field"><span>E-mail</span><input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>

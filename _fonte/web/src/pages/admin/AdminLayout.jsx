@@ -45,7 +45,7 @@ export default function AdminLayout() {
     <AuthCtx.Provider value={{ user, can }}>
       <div className="admin">
         <nav className={`admin-nav ${open ? 'open' : ''}`} onClick={() => setOpen(false)}>
-          <Link to="/" className="brand"><img className="brand-logo" src="/logo-weestate.webp" alt="WeEstate" width="200" height="37" /><small className="brand-sub">Painel</small></Link>
+          <Link to="/" className="brand"><img className="brand-logo" src="/logo-weestate-v2.webp" alt="WeEstate" width="132" height="30" /><small className="brand-sub">Painel</small></Link>
           {links.map(([to, label, Ic, end]) => (
             <NavLink key={to} to={to} end={end}><Ic size={17} />{label}{to === '/admin/usuarios' && pendingUsers > 0 && <span className="nav-count">{pendingUsers}</span>}</NavLink>
           ))}

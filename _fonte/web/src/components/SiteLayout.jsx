@@ -89,7 +89,7 @@ function Shell() {
       <header className="site-header">
         <div className="container">
           <Link to="/" className="brand" aria-label="Início">
-            <img className="brand-logo" src="/logo-weestate.webp" alt="WeEstate" width="200" height="37" />
+            <img className="brand-logo" src="/logo-weestate-v2.webp" alt="WeEstate" width="132" height="30" />
           </Link>
           <HeaderSearch />
           <div className="header-actions">
