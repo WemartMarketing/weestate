@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, Home, LayoutGrid, Map as MapIcon, Heart, Scale, FileText, Bell, UserRound, LogIn, LayoutDashboard, Users } from 'lucide-react';
+import { Search, Home, LayoutGrid, Map as MapIcon, Heart, Scale, FileText, Bell, UserRound, LogIn, UserPlus, LayoutDashboard, Users } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { dateBR } from '../lib/format.js';
 import { useSession } from '../lib/session.jsx';
@@ -70,8 +70,17 @@ function UserMenu() {
   const ref = useRef(null);
   const nav = useNavigate();
   useOutsideClose(ref, open, () => setOpen(false));
+  const loc = useLocation();
   if (me === undefined) return null;
-  if (!me) return <Link className="btn btn-sm" to="/entrar"><LogIn size={15} /> Entrar</Link>;
+  if (!me) {
+    const next = ['/entrar', '/cadastro'].includes(loc.pathname) ? '' : `?next=${encodeURIComponent(loc.pathname + loc.search)}`;
+    return (
+      <div className="account">
+        <Link className="btn btn-ghost btn-sm" to={`/entrar${next}`}><LogIn size={16} /><span className="hide-xs">Entrar</span></Link>
+        <Link className="btn btn-primary btn-sm" to={`/cadastro${next}`}><UserPlus size={16} /><span>Cadastre-se</span></Link>
+      </div>
+    );
+  }
   return (
     <div className="user-menu" ref={ref}>
       <button className="avatar" onClick={() => setOpen((o) => !o)} aria-label="Menu da conta" aria-expanded={open}>{me.name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</button>

@@ -6,6 +6,7 @@ import { SessionProvider } from './lib/session.jsx';
 import SiteLayout from './components/SiteLayout.jsx';
 import Explore from './pages/Explore.jsx';
 import { NotFound } from './pages/Misc.jsx';
+import { Entrar, Cadastro } from './pages/Auth.jsx';
 
 const Development = lazy(() => import('./pages/Development.jsx'));
 const Login = lazy(() => import('./pages/Login.jsx'));
@@ -62,12 +63,13 @@ createRoot(document.getElementById('root')).render(
       <SessionProvider>
         <Suspense fallback={null}>
           <Routes>
-            <Route path="entrar" element={<Login />} />
             <Route path=":tenant/entrar" element={<Login />} />
             <Route path=":tenant/convite/:token" element={<Invite />} />
             <Route element={<SiteLayout />}>
               <Route index element={<Explore />} />
               <Route path="empreendimentos/:slug" element={<Development />} />
+              <Route path="entrar" element={<Entrar />} />
+              <Route path="cadastro" element={<Cadastro />} />
               <Route path="inicio" element={<Home />} />
               <Route path="favoritos" element={<Favorites />} />
               <Route path="comparar" element={<Compare />} />

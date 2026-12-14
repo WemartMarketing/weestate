@@ -49,11 +49,33 @@ function route(string $method, string $path): void
         $u = one('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', [mb_strtolower(trim((string)($b['email'] ?? '')))]);
         if (!$u || !verifyPassword((string)($b['password'] ?? ''), $u['password_hash'])) fail(401, 'E-mail ou senha inválidos');
         if (!$u['active']) fail(403, 'Acesso desativado. Fale com o administrador.');
+        if (($u['status'] ?? 'ativo') === 'pendente') fail(403, 'Seu cadastro está em análise. Você terá acesso assim que for aprovado.');
+        if (($u['status'] ?? 'ativo') !== 'ativo') fail(403, 'Seu cadastro não foi aprovado. Fale com a equipe comercial.');
         createSession((int)$u['id']);
         q('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [$u['id']]);
         audit(['id' => $u['id'], 'name' => $u['name']], 'login', 'user', $u['id'], 'Entrou na plataforma', null);
         logAccess('login', 'user', (int)$u['id']);
         send(mePayload());
+    }
+    // Cadastro público de corretores: a conta fica pendente até um administrador aprovar.
+    if ($m('POST', '/auth/register')) {
+        loginRateLimit();
+        $b = body();
+        $clean = fn($k, $max = 120) => mb_substr(trim((string)($b[$k] ?? '')), 0, $max);
+        $name = $clean('name'); $email = mb_strtolower($clean('email', 160)); $phone = $clean('phone', 30);
+        $creci = $clean('creci', 30); $agency = $clean('agency', 160); $pw = (string)($b['password'] ?? '');
+        if (mb_strlen($name) < 3) fail(400, 'Informe seu nome completo');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail(400, 'E-mail inválido');
+        if (strlen(preg_replace('/\D/', '', $phone)) < 10) fail(400, 'Informe um telefone com DDD');
+        if ($creci === '') fail(400, 'Informe seu CRECI');
+        validatePassword($pw);
+        if (one('SELECT id FROM users WHERE email = ?', [$email])) fail(409, 'Já existe um cadastro com este e-mail');
+        $x = insert("INSERT INTO users (name, email, password_hash, role, phone, creci, agency, status) VALUES (?, ?, ?, 'corretor', ?, ?, ?, 'pendente')",
+            [$name, $email, hashPassword($pw), $phone, $creci, $agency ?: null]);
+        audit(['id' => $x, 'name' => $name], 'register', 'user', $x, "Cadastro solicitado (CRECI $creci)", null);
+        $staff = array_map('intval', array_column(all("SELECT id FROM users WHERE platform_role = 'SUPER_ADMIN' AND active = 1 AND deleted_at IS NULL"), 'id'));
+        notifyUsers($staff, 'pending_signup', "Novo cadastro de corretor: $name", "CRECI $creci" . ($agency ? " · $agency" : ''), '/admin/usuarios');
+        send(['ok' => true], 201);
     }
     if ($m('POST', '/auth/logout')) { destroySession(); send(['ok' => true]); }
     if ($m('GET', '/auth/me')) {
@@ -71,7 +93,8 @@ function route(string $method, string $path): void
         $vis = visibleDeveloperIds();
         $devRows = all("SELECT id, slug, name, logo_url, color_primary, public_catalog FROM developers WHERE status = 'active'" . ($vis === null ? '' : ($vis ? ' AND id IN (' . implode(',', array_map('intval', $vis)) . ')' : ' AND 0')) . ' ORDER BY name');
         send([
-            'total' => $c['n'], 'priceMin' => $c['pmin'], 'priceMax' => $c['pmax'],
+            'total' => $c['n'], 'priceMin' => canSeeCommercial() ? $c['pmin'] : null, 'priceMax' => canSeeCommercial() ? $c['pmax'] : null,
+            'locked' => !canSeeCommercial(),
             'lastCommercialUpdate' => getSetting('last_commercial_update'), 'lastSourceUpdate' => $last,
             'regions' => $distinct('region'), 'statuses' => $distinct('status'), 'outdoor' => $distinct('outdoor_area'),
             'bands' => array_column(all("SELECT DISTINCT code v FROM income_bands b JOIN developments d ON d.id = b.development_id WHERE d.published = 1 AND $sc ORDER BY 1", $sa), 'v'),
@@ -86,8 +109,16 @@ function route(string $method, string $path): void
             ],
         ]);
     }
-    if ($m('GET', '/developments')) send(listDevelopments($_GET));
-    if ($m('GET', '/map')) send(mapSearch($_GET));
+    if ($m('GET', '/developments')) {
+        if (canSeeCommercial()) send(listDevelopments($_GET));
+        send(array_map('stripCommercialItem', listDevelopments(publicQuery($_GET))));
+    }
+    if ($m('GET', '/map')) {
+        if (canSeeCommercial()) send(mapSearch($_GET));
+        $r = mapSearch(publicQuery($_GET));
+        $r['items'] = array_map('stripCommercialItem', $r['items']);
+        send($r);
+    }
     if ($m('GET', '/developments/([^/]+)')) {
         $d = getDevelopmentFull('slug', urldecode($id));
         if (!$d) fail(404, 'Empreendimento não encontrado');
@@ -102,7 +133,7 @@ function route(string $method, string $path): void
         $d['favorite'] = currentUser() ? (bool)one('SELECT 1 FROM favorites WHERE user_id = ? AND development_id = ?', [currentUser()['id'], $d['id']]) : false;
         $d['materials'] = currentUser() ? publicMaterialsFor((int)$d['id']) : [];
         logAccess('view_development', 'development', (int)$d['id'], $devId);
-        send($d);
+        send(canSeeCommercial() ? $d : stripCommercialFull($d));
     }
 
     if (str_starts_with($path, '/agent/')) { agentRoute($method, $path); return; }
@@ -304,9 +335,29 @@ function route(string $method, string $path): void
     // ---------- Usuários ----------
     if ($m('GET', '/admin/users')) {
         requirePerm('users');
-        $users = all('SELECT id, name, email, platform_role AS role, active, created_at, password_hash FROM users WHERE platform_role IS NOT NULL AND deleted_at IS NULL ORDER BY name');
+        // Equipe da plataforma + corretores que se cadastraram pelo site (/cadastro). Quem entrou por convite fica no painel Master.
+        $users = all("SELECT id, name, email, COALESCE(platform_role, 'corretor') AS role, active, status, phone, creci, agency, created_at, reviewed_at, password_hash
+                        FROM users WHERE deleted_at IS NULL AND (platform_role IS NOT NULL OR status <> 'ativo' OR reviewed_at IS NOT NULL)
+                       ORDER BY status = 'pendente' DESC, platform_role IS NULL, name");
         foreach ($users as &$u) { $u['needs_password'] = str_starts_with($u['password_hash'], 'scrypt$'); unset($u['password_hash']); }
         send(['roles' => PLATFORM_ROLES, 'labels' => ROLE_LABELS, 'users' => $users]);
+    }
+    if ($m('GET', '/admin/users/pending-count')) {
+        requirePerm('users');
+        send(['n' => (int)one("SELECT COUNT(*) n FROM users WHERE status = 'pendente'")['n']]);
+    }
+    if ($m('POST', '/admin/users/(\d+)/review')) {
+        $user = requirePerm('users');
+        $uid = (int)$id;
+        $decision = body()['decision'] ?? '';
+        if (!in_array($decision, ['ativo', 'recusado'], true)) fail(400, 'Decisão inválida');
+        $u = one('SELECT id, email, status FROM users WHERE id = ?', [$uid]);
+        if (!$u) fail(404, 'Não encontrado');
+        if ($uid === $user['id']) fail(400, 'Você não pode alterar a própria aprovação');
+        q('UPDATE users SET status = ?, reviewed_at = UTC_TIMESTAMP(), reviewed_by = ? WHERE id = ?', [$decision, $user['id'], $uid]);
+        if ($decision !== 'ativo') q('DELETE FROM sessions WHERE user_id = ?', [$uid]);
+        audit($user, $decision === 'ativo' ? 'approve' : 'reject', 'user', $uid, "Cadastro {$u['email']} " . ($decision === 'ativo' ? 'aprovado' : 'recusado'), ['status' => [$u['status'], $decision]]);
+        send(['ok' => true]);
     }
     if ($m('POST', '/admin/users')) {
         $user = requirePerm('users');

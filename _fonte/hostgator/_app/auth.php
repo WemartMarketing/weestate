@@ -6,6 +6,9 @@ declare(strict_types=1);
 const COOKIE = 'ti_session';
 const SESSION_DAYS = 7;
 
+/** Corretores aprovados e equipe interna veem valores, espelho, plantas e materiais de vendas. */
+function canSeeCommercial(): bool { return currentUser() !== null; }
+
 function hashPassword(string $pw): string { return password_hash($pw, PASSWORD_DEFAULT); }
 
 /** Senhas criadas na versão Node (scrypt) não são verificáveis aqui: o administrador redefine. */
@@ -72,9 +75,9 @@ function currentUser(bool $reset = false): ?array
     $loaded = true;
     $t = $_COOKIE[COOKIE] ?? null;
     if (!$t) return null;
-    $row = one('SELECT u.id, u.name, u.email, u.role, u.platform_role, u.phone, u.creci, u.active, u.deleted_at, s.expires_at, s.impersonator_id
+    $row = one('SELECT u.id, u.name, u.email, u.role, u.platform_role, u.phone, u.creci, u.active, u.status, u.deleted_at, s.expires_at, s.impersonator_id
                   FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [hash('sha256', $t)]);
-    if ($row && $row['active'] && !$row['deleted_at'] && strtotime($row['expires_at']) > time()) {
+    if ($row && $row['active'] && ($row['status'] ?? 'ativo') === 'ativo' && !$row['deleted_at'] && strtotime($row['expires_at']) > time()) {
         $user = [
             'id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'],
             'platform_role' => $row['platform_role'], 'role' => $row['platform_role'] ?: 'USER',

@@ -170,7 +170,7 @@ function migrationsList(): array
                     'construction_stage', 'housing_program', 'differentials', 'leisure', 'video_url', 'tour_url', 'featured']);
                 if (indexExists($pdo, 'developments', 'idx_dev_developer')) $pdo->exec('ALTER TABLE developments DROP INDEX idx_dev_developer');
                 foreach (['memberships', 'invitations', 'teams', 'subscriptions', 'organization_developers', 'organizations', 'subscription_plans', 'developers'] as $t) $pdo->exec("DROP TABLE IF EXISTS `$t`");
-                dropColumns($pdo, 'users', ['platform_role', 'phone', 'creci', 'terms_accepted_at', 'privacy_accepted_at', 'last_login_at', 'deleted_at']);
+                dropColumns($pdo, 'users', ['platform_role', 'terms_accepted_at', 'privacy_accepted_at', 'last_login_at', 'deleted_at']);
                 dropColumns($pdo, 'sessions', ['impersonator_id', 'created_at', 'ip']);
                 if (indexExists($pdo, 'audit_log', 'idx_audit_org')) $pdo->exec('ALTER TABLE audit_log DROP INDEX idx_audit_org');
                 dropColumns($pdo, 'audit_log', ['developer_id', 'organization_id', 'ip', 'impersonator_id']);

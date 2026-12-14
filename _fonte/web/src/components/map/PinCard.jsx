@@ -4,6 +4,7 @@ import { Photo, StatusBadge } from '../ui.jsx';
 import { money, moneyShort, dormsText, areaText } from '../../lib/format.js';
 
 export function priceRange(d) {
+  if (d.locked) return { label: 'Entre para ver o valor', na: true, locked: true };
   if (!d.min_price) return { label: d.status === 'Esgotado' ? 'Esgotado' : 'Valor sob consulta', na: true };
   if (d.max_price && d.max_price > d.min_price * 1.02) return { label: `${moneyShort(d.min_price)} – ${moneyShort(d.max_price)}` };
   return { prefix: 'a partir de', label: money(d.min_price) };

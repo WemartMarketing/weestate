@@ -169,7 +169,7 @@ function findOrCreateUser(array $b, ?string $password = null): array
     if ($pw === '') { $pw = b64url(random_bytes(12)) . '1a'; $temp = true; }
     validatePassword($pw);
     $id = insert('INSERT INTO users (name, email, password_hash, role, phone, creci) VALUES (?, ?, ?, ?, ?, ?)',
-        [$name, $email, hashPassword($pw), 'leitor', onlyDigits($b['phone'] ?? $b['whatsapp'] ?? null), str($b, 'creci', 40)]);
+        [$name, $email, hashPassword($pw), 'corretor', onlyDigits($b['phone'] ?? $b['whatsapp'] ?? null), str($b, 'creci', 40)]);
     return ['id' => $id, 'created' => true, 'email' => $email, 'name' => $name, 'temp_password' => $temp ? $pw : null];
 }
 

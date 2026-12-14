@@ -125,6 +125,16 @@ const MIGRATIONS = [
   CREATE INDEX idx_media_dev ON media(development_id);
   CREATE INDEX idx_audit_entity ON audit_log(entity, entity_id);
   `,
+  // 1: cadastro de corretores com aprovação
+  `
+  ALTER TABLE users ADD COLUMN phone TEXT;
+  ALTER TABLE users ADD COLUMN creci TEXT;
+  ALTER TABLE users ADD COLUMN agency TEXT;
+  ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'ativo';  -- pendente | ativo | recusado
+  ALTER TABLE users ADD COLUMN reviewed_at TEXT;
+  ALTER TABLE users ADD COLUMN reviewed_by INTEGER;
+  CREATE INDEX idx_users_status ON users(status);
+  `,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');

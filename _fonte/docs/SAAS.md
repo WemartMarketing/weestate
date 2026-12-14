@@ -75,16 +75,21 @@ O que a Vivaz/Cyrela precisa fazer (TI da construtora):
 4. Criar um segredo do cliente e informar à WeEstate: ID do locatário (tenant), ID do aplicativo (client) e o segredo.
 Enquanto isso, use Master › Materiais › Enviar arquivos, Adicionar link ou **Importar ZIP** (estrutura `Empreendimento/Categoria/arquivo`).
 
+## Cadastro pelo site
+- `/cadastro`: o corretor se cadastra sozinho e fica **pendente**; os SUPER_ADMIN recebem notificação e aprovam ou recusam em `/admin/usuarios`. Pendentes e recusados não entram.
+- Visitantes não logados veem o catálogo, mas sem preços, unidades, plantas e materiais.
+- Corretores que entram por convite (`/:construtora/convite/TOKEN`) são aprovados pelo gerente da organização.
+
 ## Configuração e deploy
-1. `git pull` (ou Deploy HEAD Commit) como de costume. No primeiro acesso, o site faz o backup e aplica as migrações.
-2. `.env`: `APP_KEY` e `CRON_KEY` já estão no repositório. **Não troque a `APP_KEY` depois de em uso** (segredos e convites ativos param de funcionar).
+1. **Antes do pull, copie o `.env` do servidor** (ele saiu do repositório; o pull não deve apagá-lo, mas guarde uma cópia). Depois `git pull` (ou Deploy HEAD Commit) como de costume. No primeiro acesso, o site faz o backup e aplica as migrações.
+2. `.env` do servidor (opcional, recomendado): acrescente `APP_KEY=` com 64 caracteres hexadecimais aleatórios e `CRON_KEY=` com outro valor aleatório. Sem eles o sistema usa chaves derivadas das que já existem. **Não troque a `APP_KEY` depois de em uso** (segredos e convites ativos param de funcionar).
 3. cPanel › Cron Jobs, a cada hora: `php /home/USUARIO/public_html/_app/cli.php cron` (ou `curl -s "https://www.weestate.com.br/api/cron?key=CRON_KEY"`). Ele roda a sincronização automática, avisa assinaturas que vencem em 7 dias e convites expirados.
 4. `instalar.php?chave=INSTALL_KEY`: confira PHP, extensões (`zip`, `curl`, `openssl`), pasta de materiais gravável e migrações.
 5. Master › Configurações: textos legais, e-mail e WhatsApp de suporte. Master › Assinaturas: crie os planos (valores definidos pela WeEstate). Master › Organizações: cadastre as contratantes e os gerentes.
 6. Limites do PHP para uploads grandes (books, vídeos): ajuste `upload_max_filesize` e `post_max_size` em cPanel › MultiPHP INI Editor.
 
 ## Testes
-- `node --test tests/saas-api.test.mjs` (15 cenários: isolamento entre organizações e construtoras, IDOR, escalonamento de privilégio, convites, aprovação, suspensão, assinatura, limites do plano, CSRF, SQLi/XSS, modo suporte, limite de tentativas).
+- `node --test tests/saas-api.test.mjs` (16 cenários: cadastro pelo site com aprovação e valores ocultos para visitantes, isolamento entre organizações e construtoras, IDOR, escalonamento de privilégio, convites, aprovação, suspensão, assinatura, limites do plano, CSRF, SQLi/XSS, modo suporte, limite de tentativas).
 - `node --test tests/sharepoint-sync.test.mjs` com `php -S 127.0.0.1:8098 tests/graph-mock.php` e `GRAPH_BASE_URL`/`GRAPH_LOGIN_URL` apontando para o mock **apenas no ambiente de teste**.
 - Rodam contra um site de teste (`TEST_URL`, padrão `http://localhost:8099`) com banco próprio. Nunca contra produção.
 

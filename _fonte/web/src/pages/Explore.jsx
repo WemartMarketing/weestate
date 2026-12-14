@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useSearchParams } from 'react-router-dom';
 import { SearchX } from 'lucide-react';
 import { useCatalog } from '../components/SiteLayout.jsx';
+import { useSession } from '../lib/session.jsx';
 import { FilterBar, MoreFilters } from '../components/Filters.jsx';
 import { DevCard, DevRow, CardSkeletons } from '../components/DevCard.jsx';
 import { readFilters, writeFilters, applyFilters } from '../lib/filters.js';
@@ -13,6 +14,7 @@ const MapExplorer = lazy(() => import('../components/map/MapExplorer.jsx'));
 const PAGE = 24;
 
 export default function Explore({ tenant = null }) {
+  const priceLocked = !useSession().user;
   const catalog = useCatalog();
   const [sp, setSp] = useSearchParams();
   const f = useMemo(() => readFilters(sp), [sp]);
@@ -52,8 +54,8 @@ export default function Explore({ tenant = null }) {
         <span className="sr-only">Ordenar</span>
         <select className="sort-select" value={f.sort} onChange={(e) => set({ sort: e.target.value })}>
           <option value="relevancia">Relevância</option>
-          <option value="preco_asc">Menor valor</option>
-          <option value="preco_desc">Maior valor</option>
+          {!priceLocked && <option value="preco_asc">Menor valor</option>}
+          {!priceLocked && <option value="preco_desc">Maior valor</option>}
           <option value="entrega">Entrega mais próxima</option>
           <option value="unidades">Mais unidades</option>
           <option value="nome">Nome A–Z</option>

@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { db, UPLOAD_DIR } from './db.js';
-import { loadUser, verifyPassword, createSession, destroySession, loginRateLimit, ROLES } from './auth.js';
+import { loadUser, verifyPassword, hashPassword, createSession, destroySession, loginRateLimit, ROLES } from './auth.js';
 import { audit } from './audit.js';
 import publicRoutes from './routes/public.js';
 import adminRoutes from './routes/admin.js';
@@ -40,9 +40,28 @@ app.post('/api/auth/login', loginRateLimit, (req, res) => {
   if (!u || !u.active || !verifyPassword(String(password || ''), u.password_hash)) {
     return res.status(401).json({ error: 'E-mail ou senha inválidos' });
   }
+  if (u.status === 'pendente') return res.status(403).json({ error: 'Seu cadastro está em análise. Você receberá acesso assim que for aprovado.' });
+  if (u.status !== 'ativo') return res.status(403).json({ error: 'Seu cadastro não foi aprovado. Fale com a equipe comercial.' });
   createSession(res, u.id);
-  audit({ id: u.id, name: u.name }, 'login', 'user', u.id, 'Entrou no painel', null);
+  audit({ id: u.id, name: u.name }, 'login', 'user', u.id, u.role === 'corretor' ? 'Entrou no site' : 'Entrou no painel', null);
   res.json({ id: u.id, name: u.name, email: u.email, role: u.role, permissions: ROLES[u.role] });
+});
+// Cadastro público de corretores: a conta fica pendente até um administrador aprovar.
+app.post('/api/auth/register', loginRateLimit, (req, res) => {
+  const b = req.body || {};
+  const clean = (v, max = 120) => String(v ?? '').trim().slice(0, max);
+  const name = clean(b.name), email = clean(b.email, 160).toLowerCase(), phone = clean(b.phone, 30);
+  const creci = clean(b.creci, 30), agency = clean(b.agency), password = String(b.password || '');
+  if (name.length < 3) return res.status(400).json({ error: 'Informe seu nome completo' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'E-mail inválido' });
+  if (phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Informe um telefone com DDD' });
+  if (!creci) return res.status(400).json({ error: 'Informe seu CRECI' });
+  if (password.length < 8) return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres' });
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'Já existe um cadastro com este e-mail' });
+  const x = db.prepare("INSERT INTO users (name, email, password_hash, role, phone, creci, agency, status) VALUES (?, ?, ?, 'corretor', ?, ?, ?, 'pendente')")
+    .run(name, email, hashPassword(password), phone, creci, agency || null);
+  audit({ id: Number(x.lastInsertRowid), name }, 'register', 'user', Number(x.lastInsertRowid), `Cadastro solicitado (CRECI ${creci})`, null);
+  res.status(201).json({ ok: true });
 });
 app.post('/api/auth/logout', (req, res) => {
   destroySession(req, res);

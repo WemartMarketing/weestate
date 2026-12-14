@@ -7,3 +7,8 @@ _fonte/data/
 _fonte/node_modules/
 _fonte/web/dist/
 _fonte/deploy/
+# Senhas e chaves do site: ficam só no servidor e no computador do escritório, nunca no GitHub
+.env
+# Criados pelo site no servidor: backups automáticos das migrações e materiais comerciais privados
+_backups/
+_privado/

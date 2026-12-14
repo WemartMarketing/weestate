@@ -281,3 +281,32 @@ test('Rate limiting no login', async () => {
   assert.equal(last.status, 429);
   sql(`DELETE FROM login_attempts WHERE ip LIKE 'login|%'`);
 });
+
+test('Cadastro pelo site: pendente até aprovação; visitante sem valores; corretor aprovado vê valores', async () => {
+  const anon = new Client();
+  const list = ok(await anon.get('/developments'));
+  assert.ok(list.every((d) => d.min_price === null && d.locked === true), 'visitante não recebe preços');
+  const det = ok(await anon.get('/developments/' + S.ppSlug));
+  assert.equal(det.locked, true); assert.equal(det.units.length, 0);
+  assert.equal(ok(await anon.get('/meta')).priceMin, null);
+  const email = `site-${RND}@ex.com`;
+  assert.equal((await anon.post('/auth/register', { name: 'Corretor Site', email, phone: '11977776666', creci: '99999-F', agency: 'Imob X', password: 'curta' })).status, 400);
+  ok(await anon.post('/auth/register', { name: 'Corretor Site', email, phone: '11977776666', creci: '99999-F', agency: 'Imob X', password: PW }), 201);
+  assert.equal((await anon.post('/auth/register', { name: 'Corretor Site', email, phone: '11977776666', creci: '99999-F', password: PW })).status, 409);
+  const c = new Client();
+  assert.equal((await c.post('/auth/login', { email, password: PW })).status, 403, 'pendente não entra');
+  const users = ok(await master.get('/admin/users')).users;
+  const u = users.find((x) => x.email === email);
+  assert.equal(u.status, 'pendente'); assert.equal(u.role, 'corretor');
+  const notif = ok(await master.get('/me/notifications'));
+  assert.ok(notif.items.some((n) => n.type === 'pending_signup' && n.title.includes('Corretor Site')), 'Master avisado do cadastro');
+  ok(await master.post(`/admin/users/${u.id}/review`, { decision: 'ativo' }));
+  const me = await c.login(email);
+  assert.equal(me.areas.master, false); assert.equal(me.areas.manager, false);
+  assert.equal((await c.get('/admin/users')).status, 403, 'corretor sem acesso ao painel');
+  const seen = ok(await c.get('/developments'));
+  assert.ok(seen.some((d) => d.min_price !== null), 'aprovado vê valores');
+  assert.ok(seen.every((d) => d.developer_slug === 'planoeplano'), 'sem vínculo: só catálogos públicos');
+  ok(await master.post(`/admin/users/${u.id}/review`, { decision: 'recusado' }));
+  assert.equal((await c.get('/auth/me')).status, 401, 'recusado perde a sessão');
+});

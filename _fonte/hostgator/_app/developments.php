@@ -333,3 +333,37 @@ function upsertFromSource(array $records, ?array $user, string $source = 'tabela
     setSetting('last_commercial_update', nowIso());
     return $stats;
 }
+
+
+// ---------- Visitante sem login aprovado ----------
+// Vê fotos e dados gerais; valores, espelho, plantas e materiais de vendas ficam para corretores aprovados.
+const LOCKED_MEDIA = ['planta', 'tabela', 'documento', 'video', 'link'];
+
+/** Remove filtros e ordenações por valor (evita deduzir preços pela ordem ou pelo filtro). */
+function publicQuery(array $q): array
+{
+    unset($q['min'], $q['max'], $q['minPrice'], $q['maxPrice']);
+    if (in_array($q['sort'] ?? '', ['preco_asc', 'preco_desc'], true)) unset($q['sort']);
+    return $q;
+}
+
+function stripCommercialItem(array $d): array
+{
+    foreach (['min_price', 'max_price', 'book_url', 'promotion'] as $k) if (array_key_exists($k, $d)) $d[$k] = null;
+    $d['locked'] = true;
+    return $d;
+}
+
+function stripCommercialFull(array $d): array
+{
+    foreach (['min_price', 'book_url', 'promotion', 'commercial_conditions'] as $k) $d[$k] = null;
+    $d['units_locked'] = count($d['units']);
+    $d['units'] = [];
+    foreach ($d['typologies'] as &$t) { $t['price_from'] = null; $t['floorplan_url'] = null; }
+    unset($t);
+    $locked = array_filter($d['media'], fn($m) => in_array($m['kind'], LOCKED_MEDIA, true));
+    $d['locked_media'] = count($locked);
+    $d['media'] = array_values(array_filter($d['media'], fn($m) => !in_array($m['kind'], LOCKED_MEDIA, true)));
+    $d['locked'] = true;
+    return $d;
+}

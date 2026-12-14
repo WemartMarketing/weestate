@@ -10,6 +10,7 @@ import { useSession } from '../lib/session.jsx';
 import { toggleCompare } from '../lib/compare.js';
 import { useCompareList, MaterialPreview } from './Broker.jsx';
 import { fmtDate, fmtSize } from '../components/kit.jsx';
+import { LockedPanel, LockedPrice } from '../components/Locked.jsx';
 import { Photo, StatusBadge, Toast, Skeleton } from '../components/ui.jsx';
 import {
   money, areaText, dormsText, parkingText, deliveryText, dateBR, incomeLimit, REGION_NAMES, UNIT_STATUS, BAND_INFO,
@@ -146,15 +147,18 @@ export default function Development() {
     ...groups.videos,
   ];
 
+  const L = !!d.locked;
   const TABS = [
     ['geral', 'Visão geral', LayoutDashboard],
-    ['valores', 'Disponibilidade e valores', Wallet, d.units.length || null],
-    ['plantas', 'Plantas e tipologias', LayoutTemplate, d.typologies.length + groups.plantas.length || null],
+    ['valores', 'Disponibilidade e valores', Wallet, L ? null : d.units.length || null],
+    ['plantas', 'Plantas e tipologias', LayoutTemplate, L ? null : d.typologies.length + groups.plantas.length || null],
     ['galeria', 'Galeria', Images, photos.length || null],
     ['local', 'Localização', MapIcon],
-    ['materiais', 'Materiais de vendas', FolderOpen, materials.length + (d.materials?.length || 0) || null],
+    ['materiais', 'Materiais de vendas', FolderOpen, L ? null : materials.length + (d.materials?.length || 0) || null],
     ['comercial', 'Informações comerciais', Megaphone],
   ];
+  // Visitante sem login aprovado: abas comerciais mostram o convite para entrar ou se cadastrar.
+  const lockedTab = L && ['valores', 'plantas', 'materiais', 'comercial'].includes(tab) ? tab : null;
 
   const share = async () => {
     const data = { title: d.name, url: location.href };
@@ -176,12 +180,13 @@ export default function Development() {
   const PriceBox = (
     <aside className="price-box">
       <div className="lbl">Valor a partir de</div>
-      <div className="val tnum">{d.min_price ? money(d.min_price, true) : 'Sob consulta'}</div>
+      {L ? <div className="val"><LockedPrice /></div> : <div className="val tnum">{d.min_price ? money(d.min_price, true) : 'Sob consulta'}</div>}
       {d.units_available != null && <div className="muted" style={{ fontSize: 13.5 }}>{d.units_available} {d.units_available === 1 ? 'unidade disponível' : 'unidades disponíveis'}</div>}
       <div className="upd"><Clock size={14} /> Informações comerciais atualizadas em {dateBR(d.source_updated_at) || dateBR(d.updated_at)}</div>
       <div className="actions">
         {d.book_url && <a className="btn btn-primary" href={d.book_url} target="_blank" rel="noopener noreferrer"><FolderOpen size={17} /> Abrir tabela e book</a>}
-        <button className="btn" onClick={() => setTab('valores')}><Wallet size={16} /> Ver disponibilidade</button>
+        {L ? <Link className="btn btn-primary" to={`/cadastro?next=${encodeURIComponent(location.pathname)}`}>Cadastre-se para ver valores</Link>
+          : <button className="btn" onClick={() => setTab('valores')}><Wallet size={16} /> Ver disponibilidade</button>}
         <button className="btn btn-ghost" onClick={share}><Share2 size={16} /> Compartilhar</button>
         <div className="row-gap">
           {me && <button className={`btn btn-sm ${d.favorite ? 'btn-on' : ''}`} onClick={toggleFav} aria-pressed={!!d.favorite}><Heart size={15} fill={d.favorite ? 'currentColor' : 'none'} /> {d.favorite ? 'Favorito' : 'Favoritar'}</button>}
@@ -255,7 +260,7 @@ export default function Development() {
                     <tr><th>Região</th><td>{REGION_NAMES[d.region] || d.region || '—'}</td></tr>
                     <tr><th>Endereço</th><td>{d.address || '—'}</td></tr>
                     <tr><th>Bairro</th><td>{d.neighborhood || '—'}</td></tr>
-                    <tr><th>Valor mínimo</th><td className="tnum">{d.min_price ? money(d.min_price, true) : 'Não informado'}</td></tr>
+                    <tr><th>Valor mínimo</th><td className="tnum">{L ? <LockedPrice /> : d.min_price ? money(d.min_price, true) : 'Não informado'}</td></tr>
                     <tr><th>Metragem</th><td>{areaText(d) || 'Não informada'}</td></tr>
                     <tr><th>Dormitórios</th><td>{dormsText(d.dorms_label) || 'Não informado'}</td></tr>
                     <tr><th>Vagas</th><td>{parkingText(d.parking_label) || 'Não informado'}</td></tr>
@@ -298,7 +303,8 @@ export default function Development() {
             </>
           )}
 
-          {tab === 'valores' && (
+          {lockedTab && <LockedPanel what={lockedTab} count={lockedTab === 'valores' ? d.units_locked : lockedTab === 'materiais' ? d.locked_media : null} />}
+          {tab === 'valores' && !lockedTab && (
             <>
               <section className="section">
                 <h2 className="section-title">Valores</h2>
@@ -354,7 +360,7 @@ export default function Development() {
             </>
           )}
 
-          {tab === 'plantas' && (
+          {tab === 'plantas' && !lockedTab && (
             <>
               <section className="section">
                 <h2 className="section-title">Tipologias</h2>
@@ -419,7 +425,7 @@ export default function Development() {
             </section>
           )}
 
-          {tab === 'materiais' && (
+          {tab === 'materiais' && !lockedTab && (
             <section className="section">
               <h2 className="section-title">Materiais de vendas</h2>
               {d.materials?.length > 0 && (
@@ -452,7 +458,7 @@ export default function Development() {
             </section>
           )}
 
-          {tab === 'comercial' && (
+          {tab === 'comercial' && !lockedTab && (
             <>
               {d.promotion && (
                 <section className="section"><h2 className="section-title">Promoção vigente</h2><p className="prose">{d.promotion}</p></section>
@@ -488,8 +494,8 @@ export default function Development() {
       </div>
 
       <div className="mobile-cta">
-        <div className="p"><small>a partir de</small><strong className="tnum">{d.min_price ? money(d.min_price) : 'Sob consulta'}</strong></div>
-        {d.book_url ? <a className="btn btn-primary" href={d.book_url} target="_blank" rel="noopener noreferrer"><FolderOpen size={16} /> Tabela e book</a> : <button className="btn" onClick={share}><Share2 size={16} /> Compartilhar</button>}
+        {L ? <div className="p"><LockedPrice /></div> : <div className="p"><small>a partir de</small><strong className="tnum">{d.min_price ? money(d.min_price) : 'Sob consulta'}</strong></div>}
+        {L ? <Link className="btn btn-primary" to={`/cadastro?next=${encodeURIComponent(location.pathname)}`}>Cadastre-se</Link> : d.book_url ? <a className="btn btn-primary" href={d.book_url} target="_blank" rel="noopener noreferrer"><FolderOpen size={16} /> Tabela e book</a> : <button className="btn" onClick={share}><Share2 size={16} /> Compartilhar</button>}
       </div>
 
       {lb !== null && photos.length > 0 && <Lightbox items={photos} index={lb} onClose={() => setLb(null)} />}

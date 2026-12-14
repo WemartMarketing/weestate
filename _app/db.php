@@ -78,8 +78,13 @@ function migrate(PDO $pdo): void
     static $checked = false;
     if ($checked) return;
     $checked = true;
-    $flag = dirname(__DIR__) . '/_backups/.migrated-' . MIGRATIONS_HASH;
+    $flag = dirname(__DIR__) . '/_backups/.migrated-' . MIGRATIONS_HASH . '-b1';
     if (is_file($flag)) return;
+    // Cadastro de corretores com aprovação (colunas da base, adicionadas depois da instalação original).
+    $cols = ['phone' => 'VARCHAR(40) NULL', 'creci' => 'VARCHAR(40) NULL', 'agency' => 'VARCHAR(160) NULL',
+        'status' => "VARCHAR(20) NOT NULL DEFAULT 'ativo'", 'reviewed_at' => 'DATETIME NULL', 'reviewed_by' => 'INT NULL'];
+    foreach ($cols as $c => $def) if (!$pdo->query("SHOW COLUMNS FROM users LIKE '$c'")->fetchColumn()) $pdo->exec("ALTER TABLE users ADD COLUMN `$c` $def");
+    if (!$pdo->query("SHOW INDEX FROM users WHERE Key_name = 'idx_users_status'")->fetchColumn()) $pdo->exec('ALTER TABLE users ADD INDEX idx_users_status (status)');
     runMigrations($pdo);
     if (!pendingMigrations($pdo)) @touch($flag);
 }

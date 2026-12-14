@@ -6,6 +6,7 @@ import { Loader2, MapPinOff, SearchX } from 'lucide-react';
 import ClusterMap, { savedView, RMSP } from './ClusterMap.jsx';
 import { PinCard, GroupCard, MapListItem } from './PinCard.jsx';
 import { MAP_LIMIT, extentOf } from '../../lib/mapSearch.js';
+import { useSession } from '../../lib/session.jsx';
 
 const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
 const PAGE = 30;
@@ -119,6 +120,7 @@ function BottomSheet({ snap, setSnap, title, children }) {
 }
 
 export default function MapExplorer({ f, set, source, mock, onCount, tiles }) {
+  const priceLocked = !useSession().user && !mock;
   const isMobile = useMedia('(max-width: 900px)');
   const [bbox, setBbox] = useState(null);
   const [fit, setFit] = useState(null);
@@ -249,8 +251,8 @@ export default function MapExplorer({ f, set, source, mock, onCount, tiles }) {
       <span className="sr-only">Ordenar</span>
       <select className="sort-select" value={f.sort} onChange={(e) => set({ sort: e.target.value })}>
         <option value="relevancia">Relevância</option>
-        <option value="preco_asc">Menor valor</option>
-        <option value="preco_desc">Maior valor</option>
+        {!priceLocked && <option value="preco_asc">Menor valor</option>}
+        {!priceLocked && <option value="preco_desc">Maior valor</option>}
         <option value="entrega">Entrega mais próxima</option>
         <option value="unidades">Mais unidades</option>
         <option value="nome">Nome A–Z</option>

@@ -1,17 +1,17 @@
 // Elementos de marca e de sessão usados em todo o site: marca WeEstate, sino de notificações, aviso de modo suporte.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, Home, ShieldAlert, CheckCheck } from 'lucide-react';
+import { Bell, ShieldAlert, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useSession } from '../lib/session.jsx';
 import { useOutsideClose } from './ui.jsx';
 import { fmtDate } from './kit.jsx';
 
-export function Brand({ sub = 'Central imobiliária para corretores', to = '/', tenant }) {
+export function Brand({ sub, to = '/', tenant }) {
   return (
-    <Link to={to} className="brand" aria-label="WeEstate — início">
-      <span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span>
-      <span>WeEstate<small>{sub}</small></span>
+    <Link to={to} className="brand" aria-label="WeEstate: início">
+      <img className="brand-logo" src="/logo-weestate-v2.webp" alt="WeEstate" width="132" height="30" />
+      {sub && <small className="brand-sub">{sub}</small>}
       {tenant?.logo_url && <img className="tenant-logo" src={tenant.logo_url} alt={tenant.name} />}
     </Link>
   );

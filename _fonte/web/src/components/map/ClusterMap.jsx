@@ -50,7 +50,7 @@ function cached(key, make) {
 }
 
 function pinIcon(d, state) {
-  const label = d.min_price ? moneyShort(d.min_price) : d.status === 'Esgotado' ? 'Esgotado' : 'Consulte';
+  const label = d.locked ? (d.status === 'Esgotado' ? 'Esgotado' : 'Ver') : d.min_price ? moneyShort(d.min_price) : d.status === 'Esgotado' ? 'Esgotado' : 'Consulte';
   const muted = d.min_price ? '' : ' muted';
   return cached(`p|${label}|${state}`, () =>
     L.divIcon({ className: 'pin-wrap', html: `<span class="price-pin ${state}${muted}">${label}</span>`, iconSize: [0, 0] })

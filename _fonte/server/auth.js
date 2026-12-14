@@ -9,7 +9,11 @@ export const ROLES = {
   admin: ['read', 'write', 'import', 'sync', 'users'],
   editor: ['read', 'write', 'import', 'sync'],
   leitor: ['read'],
+  corretor: [], // vê preços e materiais no site; sem acesso ao painel
 };
+
+// Corretores aprovados e equipe interna veem preços, disponibilidade e materiais de vendas.
+export const canSeeCommercial = (user) => !!user;
 
 export function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -50,11 +54,11 @@ export function loadUser(req, _res, next) {
   if (t) {
     const row = db
       .prepare(
-        `SELECT u.id, u.name, u.email, u.role, u.active, s.expires_at FROM sessions s
+        `SELECT u.id, u.name, u.email, u.role, u.active, u.status, s.expires_at FROM sessions s
          JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
       )
       .get(sha(t));
-    if (row && row.active && new Date(row.expires_at) > new Date()) {
+    if (row && row.active && row.status === 'ativo' && new Date(row.expires_at) > new Date()) {
       req.user = { id: row.id, name: row.name, email: row.email, role: row.role };
     }
   }
