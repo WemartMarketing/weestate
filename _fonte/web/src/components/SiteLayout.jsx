@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, Home, LogIn, UserPlus, LogOut, LayoutDashboard, UserRound } from 'lucide-react';
+import { Search, LogIn, UserPlus, LogOut, LayoutDashboard, UserRound } from 'lucide-react';
 import { SessionProvider, useSession, logout } from '../lib/session.jsx';
 import { api } from '../lib/api.js';
 import { dateBR } from '../lib/format.js';
@@ -89,8 +89,7 @@ function Shell() {
       <header className="site-header">
         <div className="container">
           <Link to="/" className="brand" aria-label="Início">
-            <span className="brand-mark"><Home size={17} strokeWidth={2.4} /></span>
-            <span>Vitrine<small>Empreendimentos para corretores</small></span>
+            <img className="brand-logo" src="/logo-weestate.webp" alt="WeEstate" width="200" height="37" />
           </Link>
           <HeaderSearch />
           <div className="header-actions">

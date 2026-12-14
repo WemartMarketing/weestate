@@ -23,7 +23,7 @@ export function Entrar() {
   const [f, setF] = useState({ email: '', password: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { document.title = 'Entrar · Vitrine'; }, []);
+  useEffect(() => { document.title = 'Entrar · WeEstate'; }, []);
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
@@ -52,7 +52,7 @@ export function Cadastro() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  useEffect(() => { document.title = 'Cadastro de corretor · Vitrine'; }, []);
+  useEffect(() => { document.title = 'Cadastro de corretor · WeEstate'; }, []);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault(); setErr('');

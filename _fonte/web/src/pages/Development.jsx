@@ -102,7 +102,7 @@ export default function Development() {
     window.scrollTo(0, 0);
     api(`/developments/${slug}`).then(setD).catch((e) => setErr(e.message));
   }, [slug]);
-  useEffect(() => { if (d) document.title = `${d.name} · Vitrine`; }, [d]);
+  useEffect(() => { if (d) document.title = `${d.name} · WeEstate`; }, [d]);
 
   const groups = useMemo(() => {
     const g = { fotos: [], plantas: [], docs: [], videos: [], tabelas: [] };

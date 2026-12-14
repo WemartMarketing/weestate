@@ -39,7 +39,7 @@ export default function Explore() {
 
   const results = useMemo(() => (items ? applyFilters(items, f) : []), [items, f]);
   useEffect(() => setLimit(PAGE), [sp]);
-  useEffect(() => { document.title = 'Empreendimentos · Vitrine'; }, []);
+  useEffect(() => { document.title = 'Empreendimentos · WeEstate'; }, []);
 
   const safeMeta = { regions: [], statuses: [], bands: [], outdoor: [], developers: [], neighborhoods: [], cities: [], typologies: [], ...(meta || {}) };
   const head = (
