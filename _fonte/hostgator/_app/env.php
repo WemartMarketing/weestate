@@ -26,6 +26,19 @@ function env(string $key, string $default = ''): string
             }
         }
     }
-    $v = $vars[$key] ?? getenv($key);
+    $v = $GLOBALS['__env_set'][$key] ?? $vars[$key] ?? getenv($key);
     return $v === false || $v === null || $v === '' ? $default : (string)$v;
+}
+
+/** Grava KEY=valor no fim do .env (sem mexer no resto). Devolve false se o arquivo não puder ser gravado. */
+function envAppend(string $key, string $value): bool
+{
+    $file = dirname(__DIR__) . '/.env';
+    if (!is_file($file) || !is_writable($file)) return false;
+    $cur = (string)file_get_contents($file);
+    if (preg_match('/^\s*' . preg_quote($key, '/') . '\s*=\s*\S/m', $cur)) return true;
+    $line = ($cur !== '' && !str_ends_with($cur, "\n") ? "\n" : '') . "$key=$value\n";
+    if (file_put_contents($file, $line, FILE_APPEND | LOCK_EX) === false) return false;
+    $GLOBALS['__env_set'][$key] = $value;
+    return true;
 }

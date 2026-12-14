@@ -366,24 +366,7 @@ function saasRoute(string $method, string $path): void
     if ($m('GET', '/cron')) {
         $key = env('CRON_KEY') ?: env('INSTALL_KEY');
         if ($key === '' || !hash_equals($key, (string)($_GET['key'] ?? ''))) fail(403, 'Chave inválida');
-        $out = ['integrations' => [], 'expiring' => 0, 'expired_invites' => 0];
-        foreach (all("SELECT id FROM integrations WHERE auto_sync = 1 AND status = 'active' AND (last_sync_at IS NULL OR last_sync_at < UTC_TIMESTAMP() - INTERVAL 6 HOUR) ORDER BY last_sync_at LIMIT 1") as $i) {
-            $out['integrations'][$i['id']] = syncIntegration((int)$i['id'], 'auto');
-        }
-        foreach (all("SELECT s.*, o.name FROM subscriptions s JOIN organizations o ON o.id = s.organization_id WHERE " . latestSubSql() . " AND s.status IN ('active','trial')
-                        AND COALESCE(CASE WHEN s.status = 'trial' THEN s.trial_ends_at END, s.current_period_end) BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY") as $s) {
-            $k = 'notified_expiring_' . $s['id'] . '_' . ($s['current_period_end'] ?? $s['trial_ends_at']);
-            if (getSetting($k)) continue;
-            setSetting($k, nowIso());
-            notifyUsers(array_merge(orgManagers((int)$s['organization_id']), platformUsers()), 'subscription_expiring', "Assinatura de {$s['name']} vence em breve", 'Vencimento: ' . ($s['status'] === 'trial' ? $s['trial_ends_at'] : $s['current_period_end']), '/gestor/assinatura', null, (int)$s['organization_id']);
-            $out['expiring']++;
-        }
-        foreach (all("SELECT i.id, i.organization_id, i.label, i.created_by FROM invitations i WHERE i.expired_notified = 0 AND i.revoked_at IS NULL AND i.expires_at IS NOT NULL AND i.expires_at < UTC_TIMESTAMP()") as $i) {
-            q('UPDATE invitations SET expired_notified = 1 WHERE id = ?', [$i['id']]);
-            notifyUsers(orgManagers((int)$i['organization_id']), 'invite_expired', 'Convite expirado' . ($i['label'] ? ": {$i['label']}" : ''), 'Gere um novo link se ainda precisar.', '/gestor/convites', null, (int)$i['organization_id']);
-            $out['expired_invites']++;
-        }
-        send($out);
+        send(runScheduledTasks());
     }
 
     // ================= Área do usuário logado =================
@@ -1304,4 +1287,54 @@ function masterRoute(callable $m, string $method, array &$p, array $user, string
         send(['sent' => $n]);
     }
     fail(404, 'Rota não encontrada');
+}
+
+/** Tarefas agendadas: sincronização automática, avisos de vencimento e de convites expirados. */
+function runScheduledTasks(): array
+{
+    $out = ['integrations' => [], 'expiring' => 0, 'expired_invites' => 0];
+    foreach (all("SELECT id FROM integrations WHERE auto_sync = 1 AND status = 'active' AND (last_sync_at IS NULL OR last_sync_at < UTC_TIMESTAMP() - INTERVAL 6 HOUR) ORDER BY last_sync_at LIMIT 1") as $i) {
+        $out['integrations'][$i['id']] = syncIntegration((int)$i['id'], 'auto');
+    }
+    foreach (all("SELECT s.*, o.name FROM subscriptions s JOIN organizations o ON o.id = s.organization_id WHERE " . latestSubSql() . " AND s.status IN ('active','trial')
+                    AND COALESCE(CASE WHEN s.status = 'trial' THEN s.trial_ends_at END, s.current_period_end) BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY") as $s) {
+        $k = 'notified_expiring_' . $s['id'] . '_' . ($s['current_period_end'] ?? $s['trial_ends_at']);
+        if (getSetting($k)) continue;
+        setSetting($k, nowIso());
+        notifyUsers(array_merge(orgManagers((int)$s['organization_id']), platformUsers()), 'subscription_expiring', "Assinatura de {$s['name']} vence em breve", 'Vencimento: ' . ($s['status'] === 'trial' ? $s['trial_ends_at'] : $s['current_period_end']), '/gestor/assinatura', null, (int)$s['organization_id']);
+        $out['expiring']++;
+    }
+    foreach (all("SELECT i.id, i.organization_id, i.label, i.created_by FROM invitations i WHERE i.expired_notified = 0 AND i.revoked_at IS NULL AND i.expires_at IS NOT NULL AND i.expires_at < UTC_TIMESTAMP()") as $i) {
+        q('UPDATE invitations SET expired_notified = 1 WHERE id = ?', [$i['id']]);
+        notifyUsers(orgManagers((int)$i['organization_id']), 'invite_expired', 'Convite expirado' . ($i['label'] ? ": {$i['label']}" : ''), 'Gere um novo link se ainda precisar.', '/gestor/convites', null, (int)$i['organization_id']);
+        $out['expired_invites']++;
+    }
+    setSetting('cron_last_run', (string)time());
+    return $out;
+}
+
+/**
+ * Roda as tarefas agendadas sozinho, no máximo uma vez por hora, depois de responder a uma visita
+ * (assim não é preciso configurar o cron do cPanel). CRON_AUTO=0 no .env desliga.
+ */
+function autoScheduledTasks(): void
+{
+    try {
+        if (env('CRON_AUTO', '1') === '0') return;
+        if ((int)(getSetting('cron_last_run') ?? 0) > time() - 3600) return;
+        if (!(int)db()->query("SELECT GET_LOCK('weestate_cron', 0)")->fetchColumn()) return;
+        try {
+            if ((int)(getSetting('cron_last_run') ?? 0) > time() - 3600) return;
+            setSetting('cron_last_run', (string)time());
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+            elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+            ignore_user_abort(true);
+            @set_time_limit(300);
+            runScheduledTasks();
+        } finally {
+            db()->query("SELECT RELEASE_LOCK('weestate_cron')");
+        }
+    } catch (Throwable $e) {
+        error_log('[weestate cron] ' . $e->getMessage());
+    }
 }

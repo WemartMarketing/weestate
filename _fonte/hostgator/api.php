@@ -13,6 +13,9 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $path = preg_replace('#^.*?/api(?=/|$)#', '', $path, 1);
 $path = '/' . trim($path, '/');
 
+// Tarefas agendadas automáticas (uma vez por hora, depois de enviar a resposta).
+if ($path !== '/cron') register_shutdown_function('autoScheduledTasks');
+
 try {
     // Proteção CSRF: requisições que alteram dados precisam vir do próprio site.
     if (!in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {

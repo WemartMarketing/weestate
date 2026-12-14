@@ -22,7 +22,24 @@ function db(): PDO
     $pdo->exec("SET time_zone = '+00:00', SESSION sql_mode = 'NO_ENGINE_SUBSTITUTION'");
     migrate($pdo);
     ensureConfigAdmin($pdo);
+    ensureAppKeys($pdo);
     return $pdo;
+}
+
+/**
+ * Gera APP_KEY e CRON_KEY aleatórias e grava no .env do servidor na primeira vez (ninguém precisa editar o arquivo).
+ * A APP_KEY só é criada se ainda não houver segredo cifrado com a chave provisória, para não invalidar nada.
+ */
+function ensureAppKeys(PDO $pdo): void
+{
+    if (env('CRON_KEY') === '') envAppend('CRON_KEY', bin2hex(random_bytes(24)));
+    if (env('APP_KEY') !== '') return;
+    foreach (['invitations' => 'token_enc', 'integrations' => 'secret_enc'] as $t => $c) {
+        try {
+            if ($pdo->query("SELECT 1 FROM `$t` WHERE `$c` IS NOT NULL LIMIT 1")->fetchColumn()) return;
+        } catch (PDOException) { /* tabela ainda não existe */ }
+    }
+    envAppend('APP_KEY', bin2hex(random_bytes(32)));
 }
 
 /** Executa com parâmetros tipados. */
